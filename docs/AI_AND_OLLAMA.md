@@ -27,7 +27,7 @@ It covers the multi-provider cloud and local inference engine, API key managemen
                          v                                         v                                         v
               +--------------------+                     +--------------------+                    +--------------------+
               |   Local Ollama     |                     |    OpenRouter      |                    |     GroqCloud      |
-              | (127.0.0.1:11434)  |                     |  (Free / Paid)     |                    | (Llama 3.3 70B)    |
+              | (127.0.0.1:11434)  |                     |  (Free / Paid)     |                    | (negotiated)        |
               +--------------------+                     +--------------------+                    +--------------------+
                          |                                         |                                         |
                          +-----------------------------------------+-----------------------------------------+
@@ -48,19 +48,19 @@ It covers the multi-provider cloud and local inference engine, API key managemen
 
 ## 2. Supported Inference Providers
 
-`[0]` connects to both local Ollama and major cloud providers via standard OpenAI-compatible endpoints:
+`[0]` connects to both local Ollama and major cloud providers through 343-harness, which negotiates each provider's current model list live. No model name is hardcoded anywhere in tcpbot: the default is `auto` (cheapest capable model the provider currently advertises), and an explicit `:ai.setmodel` pin is validated against the live negotiated list.
 
 | Provider ID | Provider Name | Default Model | Free Tier / Key Link | Description |
 |---|---|---|---|---|
-| `openrouter` | **OpenRouter** | `meta-llama/llama-3.3-70b-instruct:free` | [OpenRouter Free Router](https://openrouter.ai/openrouter/free) | Aggregated free & paid frontier models |
-| `gemini` | **Google AI Studio** | `gemini-2.0-flash` | [Google AI Studio API Keys](https://aistudio.google.com/apikey) | Gemini 2.0 Flash / Pro |
-| `groq` | **GroqCloud** | `llama-3.3-70b-versatile` | [GroqCloud Console](https://console.groq.com/keys) | LPUs delivering ultra-fast token output |
-| `cerebras` | **Cerebras** | `llama3.1-70b` | [Cerebras Inference](https://inference-docs.cerebras.ai/quickstart) | Wafer-scale engine with high speed |
-| `mistral` | **Mistral AI** | `mistral-small-latest` | [Mistral Studio](https://docs.mistral.ai) | Mistral Small, Codestral, Open-Mistral |
-| `nvidia` | **NVIDIA NIM** | `meta/llama-3.1-70b-instruct` | [NVIDIA NIM](https://build.nvidia.com/settings/api-keys) | NVIDIA-optimized microservices |
-| `cohere` | **Cohere** | `command-r-08-2024` | [Cohere Portal](https://docs.cohere.com) | Command R enterprise reasoning models |
-| `cloudflare` | **Cloudflare Workers AI** | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) | 10k free daily neurons |
-| `ollama` | **Local Ollama** | `liquid-lfm` | Local daemon | Zero-cost private local inference |
+| `openrouter` | **OpenRouter** | `auto` (negotiated) | [OpenRouter Free Router](https://openrouter.ai/openrouter/free) | Aggregated free & paid models; advertised pricing carried through negotiation |
+| `gemini` | **Google AI Studio** | `auto` (negotiated) | [Google AI Studio API Keys](https://aistudio.google.com/apikey) | Model list negotiated from the provider; no advertised pricing, recorded as unknown |
+| `groq` | **GroqCloud** | `auto` (negotiated) | [GroqCloud Console](https://console.groq.com/keys) | LPUs delivering ultra-fast token output |
+| `cerebras` | **Cerebras** | `auto` (negotiated) | [Cerebras Inference](https://inference-docs.cerebras.ai/quickstart) | Wafer-scale engine with high speed |
+| `mistral` | **Mistral AI** | `auto` (negotiated) | [Mistral Studio](https://docs.mistral.ai) | Model list negotiated from the provider |
+| `nvidia` | **NVIDIA NIM** | `auto` (negotiated) | [NVIDIA NIM](https://build.nvidia.com/settings/api-keys) | NVIDIA-optimized microservices |
+| `cohere` | **Cohere** | `auto` (negotiated) | [Cohere Portal](https://docs.cohere.com) | Model list negotiated from the provider |
+| `cloudflare` | **Cloudflare Workers AI** | `auto` (negotiated) | [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) | 10k free daily neurons |
+| `ollama` | **Local Ollama** | `auto` (negotiated) | Local daemon | Zero-cost private local inference; models from `/api/tags` |
 
 ---
 
@@ -171,21 +171,20 @@ View masked keys (ACL >= 10):
   ```
 - Switch model (with optional provider prefix):
   ```irc
-  :ai.setmodel groq:llama-3.3-70b-versatile
-  :ai.setmodel openrouter:deepseek/deepseek-r1:free
-  :ai.setmodel gemini:gemini-2.0-flash
-  :ai.setmodel liquid-lfm
+  :ai.setmodel auto
+  :ai.setmodel <provider>:<model-id-from-:ai.models>
+  :ai.setmodel <model-id-from-:ai.models>
   ```
 
 ### Power-Boost Mode (`:ai!` or `:ai.boost`)
-Route a specific turn through frontier cloud models (e.g. 70B parameters) without permanently changing your default settings:
+Route a specific turn through a larger cloud model without permanently changing your default settings:
 ```irc
 :ai! write a lock-free ring buffer in C
 :ai.boost explain relativistic frame dragging
 ```
 Configure your preferred boost model:
 ```irc
-:ai.boost.set groq:llama-3.3-70b-versatile
+:ai.boost.set <provider>:<model-id-from-:ai.models>
 ```
 
 ---

@@ -2,7 +2,7 @@
 
 ## 1. LLM Tool Calling Architecture (Ollama / Local Models)
 - **Goal:** Give [0] the ability to invoke tools and bots commands dynamically during conversation via Ollama models.
-- **Model Support:** While small/local models (e.g. `liquid-lfm:1.2b`, `phi4-mini`, `llama3.1`) may vary in native tool-calling support, we can instruct the model via system prompt injection:
+- **Model Support:** While small/local models (whatever the local Ollama daemon currently serves) may vary in native tool-calling support, we can instruct the model via system prompt injection:
   ```json
   You have access to the following tools:
   - toilet(text: string, font: string, rainbow: bool): Render ANSI/ASCII banner text

@@ -129,7 +129,7 @@ Holds **56,443** indexed ASCII, ANSI, and text art files.
 
 ### 2. AI & Natural Language
 - **`plugins/Ollama.rb` (`Ollama`):**
-  - Local AI model interface connecting to Ollama (`liquid-lfm` default).
+  - Local AI model interface connecting to Ollama via 343-harness (model negotiated live, `auto` by default).
   - Markus persona distillation (calm, observant structural mirror; strictly lowercase typography).
   - Multi-turn context memory with username attribution (`<nick>: <prompt>`), token ceiling limits, and on-demand compression.
   - Commands: `:ai <prompt>`, `:ai.context`, `:ai.context.summarize`, `:ai.context.limit <n>`, `:ai.context.tokens <n>`, `:ai.models`, `:ai.setmodel <mod>`, `:ai.pull <mod>`, `:ai.system <sys>`, `:ai.clear`.

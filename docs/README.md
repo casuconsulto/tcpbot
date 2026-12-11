@@ -61,7 +61,7 @@ bundle exec rake docs:serve
 
 ### 4. [AI & Ollama Subsystem Reference](file:///g:/My%20Drive/RAG/The%20Living%20Wiki/agent-projects/NEWPC/extendobot/docs/AI_AND_OLLAMA.md)
 *The intelligence engine.*
-- Integration with local Ollama daemon (`liquid-lfm`).
+- Integration with local Ollama daemon via 343-harness (model negotiated live).
 - The distilled **Markus** persona (calm, observant structural mirror).
 - Multi-turn conversation context with username attribution (`<nick>: <prompt>`), token ceiling tracking, and automatic summarization.
 - Strictly lowercase typography enforcement.

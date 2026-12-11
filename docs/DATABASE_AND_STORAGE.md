@@ -67,7 +67,7 @@ Updates documents matching `filter`:
 # Supports MongoDB $set operator or plain hash replacement
 db("config").update_one(
   { "server" => "ircd_chat_6697", "key" => "ollama_model" },
-  { "$set" => { "val" => "liquid-lfm" } },
+  { "$set" => { "val" => "auto" } },
   upsert: true
 )
 ```
