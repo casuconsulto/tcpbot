@@ -1195,7 +1195,7 @@ class Ollama
   end
 
   # Parses `<provider>:<model>` (splitting on the first colon only when the prefix is a live
-  # provider) or `<model>` (allowing colons inside model IDs like `llama3.1:8b`), and validates
+  # provider) or `<model>` (allowing colons inside model IDs like `acme-chat-x:v2`), and validates
   # the model ID against the live negotiated model list from 343-harness.
   #
   # @return [Array(Boolean, String|nil, String|nil, String|nil)] [ok, provider, model, error_msg]
@@ -1257,7 +1257,7 @@ class Ollama
       owner = ci.find_provider_for_model(mod)
       return [true, owner, mod, nil] if owner
 
-      # Check unambiguous tag match across all live providers (e.g. `phi4-mini` -> `phi4-mini:latest`)
+      # Check unambiguous tag match across all live providers (e.g. `acme-chat-x` -> `acme-chat-x:latest`)
       all_models = ci.models_for_provider('harness')
       resolved_any = resolve_exact_or_tag_match(mod, all_models)
       if resolved_any
@@ -1285,7 +1285,7 @@ class Ollama
     end
   end
 
-  # Resolves an exact model ID, or an unambiguous `<name>:<tag>` shorthand (e.g. `phi4-mini` -> `phi4-mini:latest`)
+  # Resolves an exact model ID, or an unambiguous `<name>:<tag>` shorthand (e.g. `acme-chat-x` -> `acme-chat-x:latest`)
   # when the user omits the `:tag` suffix.
   def resolve_exact_or_tag_match(mod, candidates)
     return nil if candidates.nil? || candidates.empty?
