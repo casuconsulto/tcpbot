@@ -269,8 +269,15 @@ Binary-safe UTF-8 TOIlet and FIGlet text banner renderer.
 ### `Toilet::Toilet` Methods
 - **`initialize(fonts_dir = nil)`**: Scans for `.flf` and `.tlf` fonts.
 - **`available_fonts -> Array<String>`**: Returns list of all installed font names.
-- **`render(text, font_name: 'standard', filters: [], format: :irc) -> Array<String>`**:
-  Renders input text into an array of banner lines, with optional IRC color rainbow filters.
+- **`render(text, font_name: 'standard', filters: [], format: :irc, rng: nil) -> Array<String>`**:
+  Renders input text into an array of banner lines, applying registry filters
+  (specs like `"border"`, `"glitch:3"`, `"neon:line"`) in stage order
+  transform → decorate → colorize. Unknown filter names raise `ArgumentError`.
+- **`Toilet.register_palette(name, colors)` / `Toilet.register_filter(name, stage:) { |rows, arg, ctx| ... }`**:
+  Add a palette (IRC color codes 0-15; the name becomes a filter) or a filter
+  at runtime. See `docs/TOILET_FILTERS.md`.
+- **`available_filters` / `available_palettes` / `Toilet.known_filter?(spec)`**:
+  Registry introspection; palettes are included in the filter list.
 
 ---
 
