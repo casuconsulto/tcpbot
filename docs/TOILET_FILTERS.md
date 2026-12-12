@@ -15,9 +15,13 @@ is the entire point.
 :toilet.fonts slant      # search fonts
 ```
 
-a filter spec is a name with an optional argument after a colon:
-`glitch:3`, `neon:line`. `-F <spec>` and `--<spec>` both work, and you
-can stack as many as you like.
+filter specs chain with colons, upstream TOIlet style, and `=` attaches
+an argument: `-F crop:neon`, `-F neon=line:border`, `-F glitch=3:border`.
+the older tcpbot form `name:arg` (`glitch:3`, `neon:line`) still works —
+a colon segment that names no known filter is read as the previous
+filter's argument, so `glitch:3:border` and `glitch=3:border` mean the
+same thing. `-F <spec>` and `--<spec>` both work, and you can stack as
+many as you like.
 
 filters run in stage order no matter what order you ask in:
 **transform → decorate → colorize**. colorize runs last on purpose —

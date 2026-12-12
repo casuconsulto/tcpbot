@@ -8,8 +8,13 @@ module Util
   # that already contain IRC color codes would mangle the codes themselves.
   # Within a stage, filters run in the order given.
   #
-  # A filter spec is a name with an optional argument: "glitch:3",
-  # "neon:line". Palettes are colorize-stage filters generated from the
+  # A filter spec is a name with an optional argument, and specs chain
+  # with colons the way upstream TOIlet does it: "crop:neon",
+  # "glitch=3:border", "neon=line:border". The legacy tcpbot form
+  # "name:arg" ("glitch:3", "neon:line") still works: a colon segment
+  # that does not name a known filter is read as the previous filter's
+  # argument. Use "=" when an argument could be mistaken for a filter.
+  # Palettes are colorize-stage filters generated from the
   # palette registry, so every palette name is also a filter name. Palette
   # arguments pick the coloring mode: column (default, rotate every two
   # columns -- the classic rainbow/metal look), wide (every six), line
@@ -100,9 +105,35 @@ module Util
         (@filters.keys + @palettes.keys).sort
       end
 
-      # True if a filter spec ("neon", "glitch:3") names a known filter.
+      # Expand one filter spec into [[name, arg], ...]. Colon chains
+      # filters ("crop:neon"), "=" attaches an argument
+      # ("neon=line:border"), and the legacy "name:arg" form still
+      # works because a segment naming no known filter is consumed as
+      # the previous filter's argument ("neon:line", "glitch:3:border").
+      def expand_filter_spec(spec)
+        segments = spec.to_s.strip.downcase.split(":").reject(&:empty?)
+        specs = []
+        i = 0
+        while i < segments.length
+          name, arg = segments[i].split("=", 2)
+          arg = nil if arg.nil? || arg.empty?
+          if arg.nil? && i + 1 < segments.length &&
+             !available_filters.include?(segments[i + 1].split("=", 2).first)
+            arg = segments[i + 1]
+            i += 1
+          end
+          specs << [name.to_s, arg]
+          i += 1
+        end
+        specs
+      end
+
+      # True if every filter in a spec ("neon", "glitch:3",
+      # "neon=line:border") names a known filter.
       def known_filter?(spec)
-        available_filters.include?(spec.to_s.split(":", 2).first.to_s.downcase)
+        specs = expand_filter_spec(spec)
+        !specs.empty? &&
+          specs.all? { |name, _arg| available_filters.include?(name) }
       end
 
       # Registry entry for a filter name, or nil. Palettes resolve to a
@@ -339,7 +370,7 @@ module Util
     # mainly so tests can be deterministic.
     def render(text, font_name: 'standard', filters: [], format: :irc, rng: nil)
       font = get_font(font_name)
-      specs = Array(filters).map { |f| parse_filter_spec(f) }
+      specs = Array(filters).flat_map { |f| self.class.expand_filter_spec(f) }
       unknown = specs.map(&:first).reject { |name| self.class.filter_entry(name) }
       unless unknown.empty?
         raise ArgumentError,
@@ -388,13 +419,6 @@ module Util
     end
 
     private
-
-    # "glitch:3" -> ["glitch", "3"]; "neon" -> ["neon", nil].
-    # Split on the first colon only, args may contain colons of their own.
-    def parse_filter_spec(spec)
-      name, arg = spec.to_s.strip.downcase.split(":", 2)
-      [name.to_s, (arg.nil? || arg.empty? ? nil : arg)]
-    end
 
     def dispatch_filter(handler, rows, arg, ctx)
       return send(handler, rows, arg, ctx) if handler.is_a?(Symbol)

@@ -96,6 +96,19 @@ check("unknown palette mode raises") do
   end
 end
 
+check("colon chains filters, = attaches args, legacy name:arg survives") do
+  chained = toilet.render("5ive", font_name: "standard", filters: ["crop:neon=line:border"])
+  stacked = toilet.render("5ive", font_name: "standard", filters: %w[crop neon:line border])
+  assert chained == stacked, "chain != stacked specs"
+  legacy = toilet.render("5ive", font_name: "standard", filters: ["glitch:3:border"], rng: Random.new(5))
+  modern = toilet.render("5ive", font_name: "standard", filters: ["glitch=3:border"], rng: Random.new(5))
+  assert legacy == modern, "glitch:3:border != glitch=3:border"
+  assert Util::Toilet.known_filter?("crop:neon")
+  assert Util::Toilet.known_filter?("neon=line:border")
+  assert Util::Toilet.known_filter?("neon:line")
+  assert !Util::Toilet.known_filter?("sparkle:neon")
+end
+
 check("unknown filter raises and names it") do
   begin
     toilet.render("5ive", font_name: "standard", filters: ["sparkle"])
