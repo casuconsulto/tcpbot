@@ -21,6 +21,22 @@ Full technical documentation and developer guides are available in the [`docs/`]
 - **[Authentication & Security Architecture](docs/AUTH_AND_SECURITY.md)** - SASL, NickServ account validation, ACL hierarchy, and execution sandboxing.
 - **[Flood Prevention & Throttling System](docs/FLOOD_AND_THROTTLING.md)** - Dual-interval group rate limits and pastebin overflow.
 - **[Operations, Deployment & Hot-Reloading](docs/HOT_RELOAD_AND_OPERATIONS.md)** - Production running, systemd, live hot reloader, and `verify.rb`.
+- **[Toilet Filters & Palettes](docs/TOILET_FILTERS.md)** - The banner filter + palette registry: 25 palettes, palette modes, chaining, making up your own, and the 5ive collection.
+
+---
+
+## Banners: 5ive + the toilet registry
+
+Say `5` (or `55555`) in channel and the bot answers with a random
+banner from `etc/5ive/` — 31 ansi-art riffs on five. `:toilet` renders
+figlet/toilet banners from the 403-font corpus in `etc/fonts/` through
+a filter + palette registry: 25 colour palettes (rainbow, metal, neon,
+synthwave, the casuconsulto.click site themes, ...), palette modes
+(`column`/`wide`/`line`/`diag`), `glitch` and `halftone` transforms,
+colon chaining with `=args` (`:toilet --crop:synthwave=diag:border
+5ive`), and runtime registration for inventing your own. `:toilet.filters`
+lists everything. Full guide: [docs/TOILET_FILTERS.md](docs/TOILET_FILTERS.md);
+tests: `test_toilet_filters.rb`.
 
 ---
 
