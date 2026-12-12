@@ -1,9 +1,154 @@
 # encoding: utf-8
 module Util
+  # Pure-Ruby TOIlet/FIGlet banner renderer with a filter + palette registry.
+  #
+  # Filters are named row transforms applied in stage order -- :transform,
+  # then :decorate, then :colorize -- regardless of the order they were
+  # requested in. Colorize runs last on purpose: flipping or slicing rows
+  # that already contain IRC color codes would mangle the codes themselves.
+  # Within a stage, filters run in the order given.
+  #
+  # A filter spec is a name with an optional argument: "glitch:3",
+  # "neon:line". Palettes are colorize-stage filters generated from the
+  # palette registry, so every palette name is also a filter name. Palette
+  # arguments pick the coloring mode: column (default, rotate every two
+  # columns -- the classic rainbow/metal look), wide (every six), line
+  # (one color per row), or diag (column + row). If several palettes are
+  # requested the last one wins.
+  #
+  # Making up your own is the point:
+  #
+  #   Util::Toilet.register_palette("ozwave", %w[13 11 06 15])
+  #   Util::Toilet.register_filter("shout", stage: :transform) { |rows| rows.map(&:upcase) }
+  #
+  # Registered palettes/filters are immediately usable via -F in :toilet.
+  # Unknown filter names raise ArgumentError instead of silently doing
+  # nothing, because a typo that renders plain text helps nobody.
   class Toilet
-    # IRC color palettes for toilet filters
-    RAINBOW_COLORS = %w[04 07 08 09 11 12 06].freeze # red, orange, yellow, green, cyan, blue, purple
-    METAL_COLORS   = %w[14 15 11 10 12 11 15 14].freeze # dark-gray, light-gray, cyan, teal, blue, cyan...
+    # Built-in IRC color palettes. Values are two-digit IRC color codes.
+    # Add new ones here, or at runtime with register_palette.
+    PALETTES = {
+      "rainbow"     => %w[04 07 08 09 11 12 06], # red orange yellow green cyan blue purple
+      "metal"       => %w[14 15 11 10 12 11 15 14], # grays, cyan, teal, blue
+      "neon"        => %w[09 11 13 12],          # light green, cyan, pink, blue
+      "sunset"      => %w[04 07 08 13 06],       # red through pink to purple
+      "ice"         => %w[15 11 12 10],          # light gray, cyan, blue, teal
+      "toxic"       => %w[09 03 08],             # light green, green, yellow
+      "candy"       => %w[13 11 08 09],          # pink, cyan, yellow, light green
+      "ember"       => %w[08 07 04],             # yellow, orange, red
+      "vapor"       => %w[13 06 11 15],          # vaporwave pink/purple/cyan/gray
+      "phosphor"    => %w[09 03 10],            # terminal green decay
+      "ultraviolet" => %w[06 13 12 02],          # purple, pink, blue, navy
+      "blood"       => %w[04 05 13 14]           # red, maroon, pink, dark gray
+    }.freeze
+
+    # Back-compat constants for anything referencing the original palettes.
+    RAINBOW_COLORS = PALETTES["rainbow"]
+    METAL_COLORS   = PALETTES["metal"]
+
+    # Pipeline stages, in the order they run.
+    STAGES = %i[transform decorate colorize].freeze
+
+    # Built-in non-palette filters. Handler symbols name private instance
+    # methods taking (rows, arg, ctx) and returning new rows.
+    FILTERS = {
+      "crop"     => { stage: :transform, handler: :filter_crop },
+      "flip"     => { stage: :transform, handler: :filter_flip },
+      "flop"     => { stage: :transform, handler: :filter_flop },
+      "glitch"   => { stage: :transform, handler: :filter_glitch },
+      "halftone" => { stage: :transform, handler: :filter_halftone },
+      "border"   => { stage: :decorate,  handler: :filter_border }
+    }.freeze
+
+    @palettes = PALETTES.transform_values(&:dup)
+    @filters = FILTERS.transform_values(&:dup)
+
+    class << self
+      # All registered palettes, name => array of two-digit color codes.
+      def palettes
+        @palettes
+      end
+
+      # All registered non-palette filters, name => {stage:, handler:}.
+      def filters
+        @filters
+      end
+
+      def available_palettes
+        @palettes.keys.sort
+      end
+
+      # Every usable filter name, palettes included.
+      def available_filters
+        (@filters.keys + @palettes.keys).sort
+      end
+
+      # True if a filter spec ("neon", "glitch:3") names a known filter.
+      def known_filter?(spec)
+        available_filters.include?(spec.to_s.split(":", 2).first.to_s.downcase)
+      end
+
+      # Registry entry for a filter name, or nil. Palettes resolve to a
+      # colorize-stage entry carrying the palette name.
+      def filter_entry(name)
+        name = name.to_s.downcase
+        return @filters[name] if @filters.key?(name)
+        return { stage: :colorize, palette: name } if @palettes.key?(name)
+
+        nil
+      end
+
+      # Register a new palette. +colors+ are IRC color codes, integers
+      # 0-15 or numeric strings. The palette name becomes a filter name.
+      def register_palette(name, colors)
+        name = validate_registry_name(name)
+        raise ArgumentError, "filter '#{name}' already exists" if @filters.key?(name)
+
+        codes = Array(colors).map do |c|
+          n = Integer(c.to_s, 10) rescue nil
+          raise ArgumentError, "invalid IRC color code: #{c.inspect}" if n.nil? || n.negative? || n > 15
+
+          format("%02d", n)
+        end
+        raise ArgumentError, "palette '#{name}' needs at least one color" if codes.empty?
+
+        @palettes[name] = codes
+        name
+      end
+
+      # Register a new filter. The block receives (rows, arg, ctx) --
+      # arg is the part after ":" in the spec, ctx is
+      # {format:, rng:, toilet:} -- and must return the new rows.
+      # Blocks taking fewer arguments are called with what they accept.
+      def register_filter(name, stage: :transform, &block)
+        name = validate_registry_name(name)
+        raise ArgumentError, "palette '#{name}' already exists" if @palettes.key?(name)
+        raise ArgumentError, "unknown filter stage: #{stage.inspect}" unless STAGES.include?(stage)
+        raise ArgumentError, "register_filter needs a block" unless block
+
+        @filters[name] = { stage: stage, handler: block }
+        name
+      end
+
+      private
+
+      def validate_registry_name(name)
+        clean = name.to_s.strip.downcase
+        unless clean.match?(/\A[a-z0-9][a-z0-9_-]*\z/)
+          raise ArgumentError, "invalid filter/palette name: #{name.inspect}"
+        end
+
+        clean
+      end
+    end
+
+    def available_palettes
+      self.class.available_palettes
+    end
+
+    def available_filters
+      self.class.available_filters
+    end
 
     class Font
       attr_reader :name, :hardblank, :height, :baseline, :max_length,
@@ -165,10 +310,19 @@ module Util
       font
     end
 
-    # Renders text with spec-compliant FIGlet/TOIlet kerning, smushing, and IRC formatting
-    def render(text, font_name: 'standard', filters: [], format: :irc)
+    # Renders text with spec-compliant FIGlet/TOIlet kerning, smushing, and IRC formatting.
+    # +filters+ are registry specs ("border", "glitch:3", "neon:line");
+    # unknown names raise ArgumentError. +rng+ seeds the glitch filter,
+    # mainly so tests can be deterministic.
+    def render(text, font_name: 'standard', filters: [], format: :irc, rng: nil)
       font = get_font(font_name)
-      filters = Array(filters).map(&:to_s).map(&:downcase)
+      specs = Array(filters).map { |f| parse_filter_spec(f) }
+      unknown = specs.map(&:first).reject { |name| self.class.filter_entry(name) }
+      unless unknown.empty?
+        raise ArgumentError,
+              "unknown toilet filter(s): #{unknown.uniq.join(', ')} " \
+              "(known: #{available_filters.join(', ')})"
+      end
 
       chars_to_render = text.to_s.chars
       return [] if chars_to_render.empty?
@@ -187,51 +341,116 @@ module Util
       # Replace hardblanks with space AFTER kerning and smushing is complete
       rows = rows.map { |r| r.gsub(font.hardblank, ' ') }
 
-      # 2. Filter: crop (strip empty top/bottom rows)
-      if filters.include?('crop')
-        while rows.first && rows.first.strip.empty?
-          rows.shift
+      # Run the filter pipeline stage by stage. Within a stage, filters
+      # run in the order they were requested.
+      ctx = { format: format, rng: rng, toilet: self }
+      STAGES.each do |stage|
+        specs.each do |name, arg|
+          entry = self.class.filter_entry(name)
+          next unless entry[:stage] == stage
+
+          rows = if entry[:palette]
+                   if format == :irc
+                     apply_irc_palette(rows, self.class.palettes[entry[:palette]], mode: arg)
+                   else
+                     rows
+                   end
+                 else
+                   dispatch_filter(entry[:handler], rows, arg, ctx)
+                 end
         end
-        while rows.last && rows.last.strip.empty?
-          rows.pop
-        end
-      end
-
-      # 3. Filter: flip (horizontal mirror)
-      if filters.include?('flip')
-        rows = rows.map(&:reverse)
-      end
-
-      # 4. Filter: flop (vertical mirror)
-      if filters.include?('flop')
-        rows = rows.reverse
-      end
-
-      # 5. Filter: border
-      if filters.include?('border')
-        max_w = rows.map(&:length).max || 0
-        padded = rows.map { |r| r.ljust(max_w) }
-        top_bar    = "┌" + ("─" * (max_w + 2)) + "┐"
-        bottom_bar = "└" + ("─" * (max_w + 2)) + "┘"
-        bordered = [top_bar]
-        padded.each do |row|
-          bordered << "│ #{row} │"
-        end
-        bordered << bottom_bar
-        rows = bordered
-      end
-
-      # 6. Coloring filter: rainbow or metal
-      if filters.include?('rainbow') && format == :irc
-        rows = apply_irc_palette(rows, RAINBOW_COLORS)
-      elsif filters.include?('metal') && format == :irc
-        rows = apply_irc_palette(rows, METAL_COLORS)
       end
 
       rows
     end
 
     private
+
+    # "glitch:3" -> ["glitch", "3"]; "neon" -> ["neon", nil].
+    # Split on the first colon only, args may contain colons of their own.
+    def parse_filter_spec(spec)
+      name, arg = spec.to_s.strip.downcase.split(":", 2)
+      [name.to_s, (arg.nil? || arg.empty? ? nil : arg)]
+    end
+
+    def dispatch_filter(handler, rows, arg, ctx)
+      return send(handler, rows, arg, ctx) if handler.is_a?(Symbol)
+
+      case handler.arity
+      when 0 then handler.call
+      when 1 then handler.call(rows)
+      when 2 then handler.call(rows, arg)
+      else handler.call(rows, arg, ctx)
+      end
+    end
+
+    # --- built-in transform/decorate filters ---
+
+    def filter_crop(rows, _arg, _ctx)
+      rows = rows.dup
+      rows.shift while rows.first && rows.first.strip.empty?
+      rows.pop while rows.last && rows.last.strip.empty?
+      rows
+    end
+
+    def filter_flip(rows, _arg, _ctx)
+      rows.map(&:reverse)
+    end
+
+    def filter_flop(rows, _arg, _ctx)
+      rows.reverse
+    end
+
+    def filter_border(rows, _arg, _ctx)
+      max_w = rows.map(&:length).max || 0
+      padded = rows.map { |r| r.ljust(max_w) }
+      ["┌" + ("─" * (max_w + 2)) + "┐"] +
+        padded.map { |row| "│ #{row} │" } +
+        ["└" + ("─" * (max_w + 2)) + "┘"]
+    end
+
+    GLITCH_NOISE = %w[░▒ ▒▓ ▓░ ░░ ▒▒].freeze
+
+    # Slice each row sideways by a random offset and splice in a little
+    # block noise. Arg is intensity (max shift in columns, 1-6, default 3):
+    # -F glitch:6 is properly unhinged, -F glitch:1 is a tracking error.
+    def filter_glitch(rows, arg, ctx)
+      intensity = arg ? arg.to_i.clamp(1, 6) : 3
+      rng = ctx[:rng] || Random.new
+      rows.map do |row|
+        shift = rng.rand(-intensity..intensity)
+        sliced = if shift.positive?
+                   (" " * shift) + row
+                 elsif shift.negative?
+                   row[-shift..-1] || ""
+                 else
+                   row.dup
+                 end
+        if sliced.strip.length > 4 && rng.rand < 0.35
+          pos = rng.rand(0...(sliced.length - 1))
+          sliced[pos, 2] = GLITCH_NOISE.sample(random: rng)
+        end
+        sliced.rstrip
+      end
+    end
+
+    HALFTONE_SHADES = %w[░ ▒ ▓ █].freeze
+
+    # Replace every glyph with a shade block, ramping light-to-dark across
+    # the banner (-F halftone:rtl ramps the other way). Made for block
+    # fonts; on ascii fonts it keeps the silhouette and loses the detail,
+    # which is either a bug or the entire aesthetic depending on the day.
+    def filter_halftone(rows, arg, _ctx)
+      shades = arg.to_s.downcase == "rtl" ? HALFTONE_SHADES.reverse : HALFTONE_SHADES
+      max_w = rows.map(&:length).max || 0
+      return rows if max_w.zero?
+
+      rows.map do |row|
+        row.each_char.with_index.map do |ch, x|
+          ch == " " ? ch : shades[[(x * shades.length) / max_w, shades.length - 1].min]
+        end.join.rstrip
+      end
+    end
 
     # FIGlet smushing rules
     def smushem(ch1, ch2, hardblank, sm_mode)
@@ -383,12 +602,34 @@ module Util
       merged
     end
 
-    def apply_irc_palette(rows, palette)
+    PALETTE_MODES = %w[column wide line diag].freeze
+
+    # Colorize rows with a palette. Modes:
+    #   column - rotate every 2 columns (classic rainbow/metal look)
+    #   wide   - rotate every 6 columns
+    #   line   - one color per row, cycling down the banner
+    #   diag   - column rotation offset by row, so color runs diagonally
+    # Existing color codes are stripped first, so stacking palettes means
+    # the last one wins instead of codes nesting into garbage.
+    def apply_irc_palette(rows, palette, mode: nil)
+      mode = (mode.nil? || mode.empty? ? "column" : mode.to_s.downcase)
+      unless PALETTE_MODES.include?(mode)
+        raise ArgumentError,
+              "unknown palette mode: #{mode} (known: #{PALETTE_MODES.join(', ')})"
+      end
+
+      rows = rows.map { |r| r.gsub(/\x03\d{0,2}(?:,\d{1,2})?|\x0f/, "") }
       max_w = rows.map(&:length).max || 0
       return rows if max_w == 0
 
-      # Column-based color rotation matching TOIlet/libcaca 2D coordinates
-      rows.map do |row|
+      step = mode == "wide" ? 6 : 2
+      rows.map.with_index do |row, y|
+        if mode == "line"
+          next row if row.strip.empty?
+
+          next "\x03#{palette[y % palette.length]}#{row}\x03"
+        end
+
         out = +""
         current_col = -1
         row.each_char.with_index do |ch, x|
@@ -396,8 +637,7 @@ module Util
             out << ch
             next
           end
-          # Shift color every 2 characters horizontally
-          pal_idx = (x / 2) % palette.length
+          pal_idx = ((x / step) + (mode == "diag" ? y : 0)) % palette.length
           color_code = palette[pal_idx]
           if color_code != current_col
             out << "\x03#{color_code}"
