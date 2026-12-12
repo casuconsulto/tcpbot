@@ -46,7 +46,8 @@ end
 
 check("built-in palettes registered") do
   %w[rainbow metal neon sunset ice toxic candy ember vapor phosphor
-     ultraviolet blood].each do |p|
+     ultraviolet blood hub playa bbs terminal classic gameboy c64 vhs
+     paper midnight synthwave studio helm].each do |p|
     assert toilet.available_palettes.include?(p), "missing palette #{p}"
     assert Util::Toilet.known_filter?(p), "palette #{p} is not a filter"
     assert Util::Toilet.known_filter?("#{p}:line"), "palette spec #{p}:line unknown"

@@ -39,7 +39,24 @@ module Util
       "vapor"       => %w[13 06 11 15],          # vaporwave pink/purple/cyan/gray
       "phosphor"    => %w[09 03 10],            # terminal green decay
       "ultraviolet" => %w[06 13 12 02],          # purple, pink, blue, navy
-      "blood"       => %w[04 05 13 14]           # red, maroon, pink, dark gray
+      "blood"       => %w[04 05 13 14],          # red, maroon, pink, dark gray
+      # casuconsulto.click site themes (ozmos343/themes), accent tokens
+      # mapped to the nearest IRC colors. phosphor above is the site
+      # phosphor theme. light themes (classic, paper, gameboy) are
+      # mapped for dark chat backgrounds, so their ink colors carry.
+      "hub"         => %w[09 11 07 04 15],       # site green, teal, amber, red, bone
+      "playa"       => %w[09 11 13 14],          # green, teal, hot pink, gray
+      "bbs"         => %w[12 11 09 08 04],       # ansi blue board: blue cyan green gold red
+      "terminal"    => %w[10 03 08 04 15],       # solarized-dark accents
+      "classic"     => %w[03 12 08 04],          # green, blue, pale gold, crimson
+      "gameboy"     => %w[03 09 08],             # four greens, three IRC codes
+      "c64"         => %w[06 13 09 08],          # purple ground, lavender, green, yellow
+      "vhs"         => %w[13 11 09 08],          # tracking pink, cyan, green, yellow
+      "paper"       => %w[03 02 07 05],          # ink green, navy, ochre, brick
+      "midnight"    => %w[12 10 07 04 14],       # blue hour: blue teal brass rose gray
+      "synthwave"   => %w[06 13 11 08],          # purple, hot pink, cyan, yellow
+      "studio"      => %w[09 07 04 15],          # console green, amber, red, bone
+      "helm"        => %w[11 10 09 08 13]        # hud cyan teal green amber pink
     }.freeze
 
     # Back-compat constants for anything referencing the original palettes.
