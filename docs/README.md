@@ -16,6 +16,7 @@ docs/
 ├── AUTH_AND_SECURITY.md       # SASL, NickServ account validation, ACL & sandboxing
 ├── FLOOD_AND_THROTTLING.md    # Group throttling, ThrottleManager & pastebin fallback
 ├── HOT_RELOAD_AND_OPERATIONS.md # Deployment, zero-downtime hot-reloader & verify.rb
+├── TOILET_FILTERS.md          # Banner filter + palette registry, making up your own, the 5ive collection
 └── api/
     ├── CORE_API.md            # Detailed class-by-class, method-by-method Core API reference
     └── PLUGINS_API.md         # Complete method-by-method reference for all 28 active plugins

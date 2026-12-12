@@ -407,7 +407,8 @@ This document provides a comprehensive, method-by-method technical reference for
 - **Purpose:** Terminal utilities: FIGlet/TOIlet banner rendering with flood throttling, cowsay, fortune.
 
 ### Methods
-- `toilet(m, args)`: Parses font and filter flags, renders banner, and streams using `send_throttled_lines`. (Command: `:toilet [-f <font>] [--rainbow] <text>`).
+- `toilet(m, args)`: Parses font and filter flags (`-F <spec>` or `--<spec>` for any registered filter/palette), renders banner, and streams using `send_throttled_lines`. Unknown filters get an error reply. (Command: `:toilet [-f <font>] [-F <filter>]... <text>`).
+- `toilet_filters(m)`: Lists registered filters and palettes. (Command: `:toilet.filters`).
 - `list_fonts(m, search = nil)`: Displays installed TOIlet fonts; uses pastebin overflow if list exceeds 4 lines. (Command: `:toilet.fonts [<search>]`).
 - `cowsay(m, text)`: Renders text through cowsay. (Command: `:cowsay <text>`).
 - `fortune(m)`: Returns a fortune cookie message. (Command: `:fortune`).
