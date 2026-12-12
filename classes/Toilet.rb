@@ -162,8 +162,14 @@ module Util
       end
 
       def load_font!
-        raw = File.binread(@file_path)
-        lines = raw.encode('UTF-8', 'binary', invalid: :replace, undef: :replace, replace: '').lines
+        # Fonts are UTF-8 when they contain block/box glyphs (ANSI Shadow
+        # and friends). Tagging the bytes as UTF-8 preserves those glyphs;
+        # converting from binary instead stripped every non-ASCII byte and
+        # block fonts rendered as blank space. Genuinely invalid bytes
+        # (some old fonts carry CP437/latin1) are scrubbed as before.
+        raw = File.binread(@file_path).force_encoding('UTF-8')
+        raw = raw.scrub('') unless raw.valid_encoding?
+        lines = raw.lines
         header = lines[0]
         unless header =~ /^[tf]lf2a(.)\s+(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(\d+)(?:\s+(-?\d+)\s+(-?\d+))?/
           raise "Invalid FIGlet/TOIlet font header in #{@file_path}"
