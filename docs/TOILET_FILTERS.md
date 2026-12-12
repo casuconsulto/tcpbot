@@ -45,6 +45,12 @@ silent plain render. typos deserve feedback.
 `rainbow`, `metal`, `neon`, `sunset`, `ice`, `toxic`, `candy`, `ember`,
 `vapor`, `phosphor`, `ultraviolet`, `blood`.
 
+plus one palette per casuconsulto.click site theme, accents mapped to
+the nearest IRC colors: `hub`, `playa`, `bbs`, `terminal` (solarized
+dark), `classic`, `gameboy`, `c64`, `vhs`, `paper`, `midnight`,
+`synthwave`, `studio`, `helm` — and `phosphor` above is the site
+phosphor theme. try `:toilet -F synthwave:diag 5ive`.
+
 palette arguments pick the coloring mode:
 
 | mode | look |
