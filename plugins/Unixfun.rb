@@ -8,7 +8,7 @@ require_relative '../classes/Util.rb'
 require_relative '../classes/Sandbox.rb'
 require_relative '../classes/Toilet.rb'
 
-# Terminal fun utilities: pure-Ruby TOIlet & FIGlet text banners with rainbow filters,
+# Terminal fun utilities: pure-Ruby TOIlet & FIGlet text banners with registry filters/palettes,
 # cowsay speech bubbles, fortunes, and font discovery with flood-safe throttling.
 #
 # @author [0] Core Team
@@ -18,18 +18,20 @@ class Unixfun
   include Util::PasteMaker
   set :prefix, /^:/
 
-  @clist = %w{unix unix.fortune unix.cowsay unix.figlet unix.toilet unix.toilet.fonts unix.toilet.random unix.toilet.throttle}
+  @clist = %w{unix unix.fortune unix.cowsay unix.figlet unix.toilet unix.toilet.fonts unix.toilet.filters unix.toilet.random unix.toilet.throttle}
   @@commands["unix"] = ":unix - display a random *nix fortune"
   @@commands["unix.fortune"] = ":unix.fortune - *nix fortunes"
   @@commands["unix.cowsay"] = ":unix.cowsay <string> - cowsay with speech bubble"
   @@commands["unix.figlet"] = ":unix.figlet <string> - render banner with FIGlet/TOIlet"
-  @@commands["unix.toilet"] = ":unix.toilet [-f font|-r] [--rainbow|--metal] [-F border] <text> - render TOIlet banner with IRC colours (use -r for random font)"
+  @@commands["unix.toilet"] = ":unix.toilet [-f font|-r] [-F filter]... <text> - render TOIlet banner with IRC colours (-r random font, :toilet.filters lists filters/palettes)"
   @@commands["unix.toilet.fonts"] = ":unix.toilet.fonts [filter] - list 15 random fonts (or search with filter)"
-  @@commands["unix.toilet.random"] = ":unix.toilet.random [--rainbow|--metal] <text> - render TOIlet banner using a random font"
+  @@commands["unix.toilet.filters"] = ":unix.toilet.filters - list toilet filters and color palettes"
+  @@commands["unix.toilet.random"] = ":unix.toilet.random [-F filter]... <text> - render TOIlet banner using a random font"
   @@commands["unix.toilet.throttle"] = ":unix.toilet.throttle [<param> <val>] - view or configure flood throttling for TOIlet banners"
-  @@commands["toilet"] = ":toilet [-f font|-r] [--rainbow|--metal] <text> - render TOIlet banner with IRC colours (use -r for random font)"
+  @@commands["toilet"] = ":toilet [-f font|-r] [-F filter]... <text> - render TOIlet banner with IRC colours (-r random font, :toilet.filters lists filters/palettes)"
   @@commands["toilet.fonts"] = ":toilet.fonts [filter] - list 15 random fonts (or search with filter)"
-  @@commands["toilet.random"] = ":toilet.random [--rainbow|--metal] <text> - render TOIlet banner using a random font"
+  @@commands["toilet.filters"] = ":toilet.filters - list toilet filters and color palettes"
+  @@commands["toilet.random"] = ":toilet.random [-F filter]... <text> - render TOIlet banner using a random font"
   @@commands["toilet.throttle"] = ":toilet.throttle [<param> <val>] - view or configure flood throttling for TOIlet banners"
   @@commands["figlet"] = ":figlet <string> - invoke figlet banner with IRC formatting"
   @@commands["cowsay"] = ":cowsay <string> - invoke cowsay with string"
@@ -41,6 +43,7 @@ class Unixfun
   match /unix\.cowsay (.+)/, method: :cowsay
   match /unix\.figlet (.+)/, method: :figlet
   match /unix\.toilet\.fonts(?:\s+(.+))?$/, method: :toilet_fonts
+  match /unix\.toilet\.filters$/, method: :toilet_filters
   match /unix\.toilet\.random(?:\s+(.+))?$/, method: :toilet_random
   match /unix\.toilet\.throttle(?:\s+(.+))?$/, method: :toilet_throttle
   match /unix\.toilet(?:\s+(.+))?$/, method: :toilet
@@ -50,6 +53,7 @@ class Unixfun
   match /cowsay (.+)/, method: :cowsay
   match /figlet (.+)/, method: :figlet
   match /toilet\.fonts(?:\s+(.+))?$/, method: :toilet_fonts
+  match /toilet\.filters$/, method: :toilet_filters
   match /toilet\.random(?:\s+(.+))?$/, method: :toilet_random
   match /toilet\.throttle(?:\s+(.+))?$/, method: :toilet_throttle
   match /toilet(?:\s+(.+))?$/, method: :toilet
@@ -122,13 +126,22 @@ class Unixfun
       if link
         m.reply "#{m.user.nick}: for the rest, pls refer to: #{link}"
       end
-      m.reply "Usage: :toilet [-f font|-r] [--rainbow|--metal] [-F border] <text> (or :toilet.fonts <search> to filter)"
+      m.reply "Usage: :toilet [-f font|-r] [-F filter]... <text> (:toilet.filters lists filters/palettes, :toilet.fonts <search> searches fonts)"
     end
+  end
+
+  def toilet_filters(m)
+    transforms = Util::Toilet.filters.select { |_, e| e[:stage] == :transform }.keys.sort
+    decorate = Util::Toilet.filters.select { |_, e| e[:stage] == :decorate }.keys.sort
+    m.reply "#{m.user.nick}: filters: #{(transforms + decorate).join(', ')} " \
+            "(args after a colon, e.g. -F glitch:6)"
+    m.reply "#{m.user.nick}: palettes: #{@toilet.available_palettes.join(', ')} " \
+            "(modes: -F neon:line, :diag, :wide; default column)"
   end
 
   def toilet_random(m, args)
     if args.nil? || args.strip.empty?
-      m.reply "#{m.user.nick}: usage: :toilet.random [--rainbow|--metal] [-F border] <text>"
+      m.reply "#{m.user.nick}: usage: :toilet.random [-F filter]... <text>"
       return
     end
     toilet(m, "-r #{args}")
@@ -136,7 +149,7 @@ class Unixfun
 
   def toilet(m, args)
     if args.nil? || args.strip.empty?
-      m.reply "#{m.user.nick}: usage: :toilet [-f font|-r] [--rainbow|--metal] [-F border] <text> (or :toilet.fonts to list fonts)"
+      m.reply "#{m.user.nick}: usage: :toilet [-f font|-r] [-F filter]... <text> (:toilet.filters lists filters/palettes)"
       return
     end
 
@@ -158,19 +171,14 @@ class Unixfun
       when "-F", "--filter"
         idx += 1
         filters << tokens[idx] if tokens[idx]
-      when "--rainbow"
-        filters << "rainbow"
-      when "--metal"
-        filters << "metal"
-      when "--border"
-        filters << "border"
-      when "--crop"
-        filters << "crop"
-      when "--flip"
-        filters << "flip"
-      when "--flop"
-        filters << "flop"
       else
+        # --<name>[:arg] for any registered filter/palette (--neon,
+        # --glitch:6, --border, ...). Unknown --words stay literal text.
+        if tok.start_with?("--") && Util::Toilet.known_filter?(tok[2..-1])
+          filters << tok[2..-1]
+          idx += 1
+          next
+        end
         text_parts << tok
       end
       idx += 1
@@ -189,6 +197,15 @@ class Unixfun
       is_random = true
     end
 
+    # Unknown filters are a user typo, not an engine failure: say so
+    # instead of silently rendering plain or falling back to the binary.
+    unknown = filters.reject { |f| Util::Toilet.known_filter?(f) }
+    unless unknown.empty?
+      m.reply "#{m.user.nick}: unknown filter(s): #{unknown.join(', ')} " \
+              "(known: #{@toilet.available_filters.join(', ')})"
+      return
+    end
+
     # Default to rainbow filter if neither font nor filters were specified
     filters << "rainbow" if filters.empty? && font.nil?
 
@@ -198,6 +215,10 @@ class Unixfun
     begin
       lines = @toilet.render(text, font_name: font || 'standard', filters: filters, format: :irc)
       send_throttled_lines(m, lines, 'toilet', header: header)
+      return
+    rescue ArgumentError => err
+      # Bad filter spec (e.g. unknown palette mode): report, don't fall back.
+      m.reply "#{m.user.nick}: #{err.message}"
       return
     rescue => err
       # If a random font failed to render, try another random font

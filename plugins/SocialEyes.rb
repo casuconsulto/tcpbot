@@ -35,7 +35,11 @@ class SocialEyes
   end
   
   def five_alive
-    files = Dir.glob("*", base: "etc/5ive")
+    # Only *.5ive files are banners; anything else in the directory
+    # (notes, readmes) must never get posted to channel as art.
+    files = Dir.glob("*.5ive", base: "etc/5ive")
+    return "5" if files.empty?
+
     file = files.sample
     res = File.open("etc/5ive/#{file}") { |f|
       f.read
