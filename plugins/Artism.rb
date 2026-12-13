@@ -93,14 +93,27 @@ class Artism
   end
 
   def gather_files
-    puts "[Artism] Loading art index from #{@db_path}..."
-    if File.exist?(@db_path)
-      @files = art_db.execute("SELECT name FROM art").map { |r| r['name'] }
-      puts "[Artism] Successfully indexed #{@files.length} art files."
-    else
+    unless File.exist?(@db_path)
       puts "[Artism] Warning: #{@db_path} not found!"
       @files = []
+      return
     end
+
+    # Skip the reload when the index size is unchanged: rebuilding the
+    # 56k-name array (and materializing a hash per row) every 30 minutes
+    # ratcheted the heap ~+10mb for no benefit. Stream rows one at a time
+    # when a reload does happen, and dedupe names for the index.
+    count = art_db.get_first_value("SELECT COUNT(DISTINCT name) FROM art")
+    if count == @files.length && !@files.empty?
+      puts "[Artism] Art index unchanged (#{count} files), skipping reload."
+      return
+    end
+
+    puts "[Artism] Loading art index from #{@db_path}..."
+    names = []
+    art_db.execute("SELECT DISTINCT name FROM art") { |r| names << r['name'] }
+    @files = names
+    puts "[Artism] Successfully indexed #{@files.length} art files."
   end
 
   # ==========================================
