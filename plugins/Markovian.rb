@@ -32,6 +32,18 @@ class Markovian
   match /chainsaw (.+)/, method: :chainsaw
   listen_to :channel
 
+  # Text cleanups applied to every trained message, hoisted to a constant:
+  # URI.regexp builds a large regexp from scratch, and rebuilding it (plus
+  # the pair array) per message was pure garbage churn.
+  CLEANUPS = [
+    [URI.regexp(%w{http https ftp gemini gopher irc ssh}), ''],
+    [/[^[:print:]]/, ''], #ignore nonprintable characters
+    [/([[:punct]]){3,}/, "\\1"], #replace long runs of punctuation with single
+    [/\d+,\d+./, ''], #strip ##,##C type crap
+    [/\b\d{8,}\b/, ''], # strip sequences of just tons of numbers
+    [/\s+/, ' '], #reduce multiple spaces to just one
+  ].map(&:freeze).freeze unless const_defined?(:CLEANUPS)
+
   # Listens to channel messages to train n-grams.
   #
   # @param m [Cinch::Message] The incoming IRC message
@@ -62,20 +74,7 @@ class Markovian
     mkv = Markovin8or.new(2)
     db = Util::Util.instance.getCollection("markov","ngrams") 
 
-    #re = /[^a-z0-9' ]/i 
-    re = /[^[:print:]]/ #ignore nonprintable characters
-    schemes = %w{http https ftp gemini gopher irc ssh}
-    urxp = URI.regexp(schemes)
-    [
-      [urxp, ''], 
-      [re, ''],
-      [ /([[:punct]]){3,}/, "\\1"], #replace long runs of punctuation with single 
-      [/\d+,\d+./, ''], #strip ##,##C type crap
-      #[/[,\.\?!]/, ''],
-      [/\b\d{8,}\b/, ''], # strip sequences of just tons of numbers
-      [/\s+/, ' '], #reduce multiple spaces to just one
-      #[/\b[^\sai5h]\b/i, ''],
-    ].each { |args| text = text.gsub *args }
+    CLEANUPS.each { |args| text = text.gsub *args }
     puts "process text: #{text}"	
     chains = mkv.chain(text)	
     mkvs = mkv.mongoize	
