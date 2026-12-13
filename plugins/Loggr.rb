@@ -72,20 +72,26 @@ class Loggr
   private
 
   def start_watcher_locked(key)
+    buf = @buffers[key]
     Thread.new do
       loop do
         sleep 0.4
-        should_flush = false
-        @mutex.synchronize do
-          buf = @buffers[key]
-          break unless buf # already flushed or cleared
-          if Time.now.to_f - buf[:last_at] >= BURST_WINDOW
-            should_flush = true
+        state = @mutex.synchronize do
+          current = @buffers[key]
+          if !current.equal?(buf)
+            :gone # buffer flushed or replaced; this watcher is done
+          elsif Time.now.to_f - buf[:last_at] >= BURST_WINDOW
+            :flush
+          else
+            :wait
           end
         end
-
-        if should_flush
-          @mutex.synchronize { flush_buffer_locked(key) }
+        # NOTE: `break` inside the synchronize block above would only exit
+        # synchronize, not this loop -- that was the thread leak (one
+        # immortal watcher per burst). Decide outside the mutex instead.
+        break if state == :gone
+        if state == :flush
+          @mutex.synchronize { flush_buffer_locked(key) if @buffers[key].equal?(buf) }
           break
         end
       end
