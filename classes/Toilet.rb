@@ -349,8 +349,6 @@ module Util
     def get_font(font_name = 'standard')
       font_name = 'standard' if font_name.nil? || font_name.strip.empty?
       font_name = random_font_name if font_name.to_s.downcase == 'random' || font_name.to_s.downcase == 'rnd'
-      cached = @font_cache[font_name.downcase]
-      return cached if cached
 
       path = find_font_file(font_name)
       path ||= find_font_file('standard')
@@ -359,9 +357,11 @@ module Util
 
       raise "No suitable FIGlet/TOIlet font found for '#{font_name}'" unless path && File.exist?(path)
 
-      font = Font.new(path)
-      @font_cache[font_name.downcase] = font
-      font
+      # Cache by resolved path, not requested name: bogus names used to
+      # each retain a fresh fallback Font under the bogus key, growing
+      # the cache without bound. Keyed by path, retention is bounded by
+      # the number of font files that actually exist.
+      @font_cache[path] ||= Font.new(path)
     end
 
     # Renders text with spec-compliant FIGlet/TOIlet kerning, smushing, and IRC formatting.
