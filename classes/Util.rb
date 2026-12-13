@@ -289,8 +289,23 @@ module Util
     attr_reader :db
 
     def self.pb
-      @pb ||= Pastebinrb::Pastebin.new 'ce1ac130ad6810a535f893df0647b6c9' rescue nil
-      @pb
+      return @pb if defined?(@pb) && @pb
+      key = ENV['PASTEBIN_API_KEY'].to_s.strip
+      if key.empty?
+        # .env is normally loaded into ENV by CloudInference; read it
+        # directly so this works regardless of load order.
+        env_file = File.expand_path('../.env', __dir__)
+        if File.exist?(env_file)
+          File.foreach(env_file) do |line|
+            k, v = line.strip.split('=', 2)
+            if k == 'PASTEBIN_API_KEY' && v
+              key = v.strip.gsub(/\A["']|["']\z/, '')
+              break
+            end
+          end
+        end
+      end
+      @pb = key.empty? ? nil : (Pastebinrb::Pastebin.new(key) rescue nil)
     end
 
     def self.instance
