@@ -19,6 +19,12 @@ class ArithLex < PluginBase
   END_SYM = "<END>" unless const_defined?(:END_SYM)
   SMOOTH_ALPHA = Rational(1, 20) unless const_defined?(:SMOOTH_ALPHA)
 
+  # All arith_lex writes go through Util's single shared SQLite connection,
+  # and record_sequence runs on async handler threads. Two threads entering
+  # db_raw.transaction at once on one connection raises "cannot start a
+  # transaction within a transaction", so serialize transactions here.
+  DB_MUTEX = Mutex.new unless const_defined?(:DB_MUTEX)
+
   # Standard commands (scoped to channel, with automatic global fallback)
   cmd "arith <num>", desc: ":arith <num> - decode a float in [0, 1) or integer like 42 ('0.42') via live lexicon (channel/global)", method: :decode_cmd
   subcmd "arith", "encode <text>", desc: ":arith.encode <text> - map short text into a [0, 1) number via current intervals", method: :encode_cmd
@@ -293,7 +299,7 @@ class ArithLex < PluginBase
       now = Time.now.to_i
       retries = 3
       begin
-        db_raw.transaction do
+        db_transaction(db_raw) do
           target_scopes.each do |target_scope|
             meta = db_raw.get_first_row("SELECT id, messages FROM arith_lex WHERE scope = ? AND kind = 'meta'", [target_scope])
             if meta
@@ -337,6 +343,11 @@ class ArithLex < PluginBase
   end
 
   private
+
+  # Run a transaction on the shared connection under DB_MUTEX (see above).
+  def db_transaction(db_raw, &block)
+    DB_MUTEX.synchronize { db_raw.transaction(&block) }
+  end
 
   def init_db!
     db_raw = Util::Util.instance.instance_variable_get(:@db)
@@ -425,7 +436,7 @@ class ArithLex < PluginBase
 
     # 2. Persist in a single fast atomic transaction across target scopes
     now = Time.now.to_i
-    db_raw.transaction do
+    db_transaction(db_raw) do
       target_scopes.each do |scope|
         meta = db_raw.get_first_row("SELECT id, messages FROM arith_lex WHERE scope = ? AND kind = 'meta'", [scope])
         if meta
