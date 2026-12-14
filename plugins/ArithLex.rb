@@ -421,12 +421,13 @@ class ArithLex < PluginBase
     nil
   end
 
-  # Echo the number at the precision the user supplied, not a fixed 10
-  # decimal places. The decoder itself always used the full Rational;
-  # truncating the echo made it look like the value had been truncated too.
-  def display_unit_number(raw, x)
+  # Echo the number exactly as supplied, at full precision -- never a
+  # fixed 10 decimal places, never reduced or re-rounded. The decoder
+  # itself always used the full Rational; truncating the echo made it
+  # look like the value had been truncated too. Integer shorthand is the
+  # one rewrite: 42 means 0.42, so echo that, digits intact.
+  def display_unit_number(raw, _x)
     s = raw.to_s.strip
-    return x.to_s if s.include?("/")
     return "0.#{s}" if s.match?(/\A\d+\z/)
     return "0#{s}" if s.start_with?(".")
 
