@@ -76,6 +76,22 @@ plugin.stats_cmd(m_stats2)
 puts "4. Populated stats: #{m_stats2.replies.last}"
 raise "Expected messages > 0" unless m_stats2.replies.last.include?("messages=3")
 
+# Round-trip helper: encode, then decode the exact printed decimal string.
+# Never route the encoded value through Float (to_f) -- that was the same
+# precision-loss bug this suite now guards against.
+round_trip = lambda do |text|
+  m_enc = MockMessage.new(bot, ":arith.encode #{text}")
+  plugin.encode_cmd(m_enc, text)
+  sleep 0.8
+  encoded = m_enc.replies.last[/0\.\d+/]
+  raise "Encode failed for #{text.inspect}: #{m_enc.replies.last}" unless encoded
+
+  m_dec = MockMessage.new(bot, ":arith #{encoded}")
+  plugin.decode_cmd(m_dec, encoded)
+  sleep 0.8
+  [encoded, m_dec.replies.last]
+end
+
 # 5. Test encode command
 m_enc = MockMessage.new(bot, ":arith.encode the quick brown")
 plugin.encode_cmd(m_enc, "the quick brown")
@@ -83,23 +99,51 @@ sleep 0.8
 puts "5. Encode output: #{m_enc.replies.last}"
 raise "Encode failed" unless m_enc.replies.last.match?(/\d+\.\d+/)
 
-encoded_num = m_enc.replies.last.split(": ").last.to_f
+encoded_num = m_enc.replies.last[/0\.\d+/]
 
-# 6. Test decode command
+# 6. Test decode command, echoing the full supplied precision
 m_dec = MockMessage.new(bot, ":arith #{encoded_num}")
-plugin.decode_cmd(m_dec, encoded_num.to_s)
+plugin.decode_cmd(m_dec, encoded_num)
 sleep 0.8
 puts "6. Decode output: #{m_dec.replies.last}"
-raise "Decode failed" unless m_dec.replies.last.include?("the quick brown")
+raise "Decode failed" unless m_dec.replies.last.include?(%("the quick brown"))
+raise "Decode echo truncated the supplied precision" unless m_dec.replies.last.include?("x=#{encoded_num}")
 
 # 7. Test integer syntax (e.g. 42 -> 0.42)
 m_dec42 = MockMessage.new(bot, ":arith 42")
 plugin.decode_cmd(m_dec42, "42")
 sleep 0.8
 puts "7. Decode 42 output: #{m_dec42.replies.last}"
-raise "Decode 42 failed" unless m_dec42.replies.last.include?("x=0.4200000000")
+raise "Decode 42 failed" unless m_dec42.replies.last.include?("x=0.42)")
 
-# 8. Clean up test scope
+# 8. Regression: "dong doctor" (live, dec 13 2026). The encoder printed
+# 0.24558152890186573107 -- the exact midpoint truncated to 20 digits --
+# which fell outside the encoded interval, so decoding drifted to
+# "dond r". The printed number must now lie inside the interval, however
+# many digits that takes, and round-trip exactly.
+encoded_dong, decoded_dong = round_trip.call("dong doctor")
+puts "8. Dong doctor round-trip: #{encoded_dong} -> #{decoded_dong}"
+raise "Dong doctor round-trip failed" unless decoded_dong.include?(%("dong doctor"))
+raise "Dong doctor echo truncated the supplied precision" unless decoded_dong.include?("x=#{encoded_dong}")
+
+# 9. Longer string with repeated unseen transitions: the interval is far
+# narrower than 1e-20, so a fixed 20-digit print cannot round-trip it.
+# The encoder must emit more digits, and decoding must stay exact.
+long_text = "dong doctor dong doctor dong doctor"
+encoded_long, decoded_long = round_trip.call(long_text)
+digits_long = encoded_long.split(".").last.length
+puts "9. Long round-trip (#{digits_long} digits): #{encoded_long} -> #{decoded_long}"
+raise "Long round-trip failed" unless decoded_long.include?(%("#{long_text}"))
+raise "Expected more than 20 digits for the long string, got #{digits_long}" unless digits_long > 20
+
+# 10. Over the 64-char decode limit, encode refuses instead of printing a
+# number that could never round-trip.
+m_long = MockMessage.new(bot, ":arith.encode #{'dong ' * 20}")
+plugin.encode_cmd(m_long, "dong " * 20)
+puts "10. Overlong encode output: #{m_long.replies.last}"
+raise "Overlong encode was not refused" unless m_long.replies.last.include?("could never round-trip")
+
+# 11. Clean up test scope
 plugin.clear_cmd(MockMessage.new(bot, ":arith.clear"))
 
 puts "\n=== ALL ARITHLEX TESTS PASSED ==="

@@ -18,6 +18,14 @@ require_relative '../classes/AnsiFilter'
 class ArithLex < PluginBase
   END_SYM = "<END>" unless const_defined?(:END_SYM)
   SMOOTH_ALPHA = Rational(1, 20) unless const_defined?(:SMOOTH_ALPHA)
+  # Decode stops after this many symbols, so encode refuses longer input:
+  # a longer string could never round-trip, however many digits we print.
+  MAX_DECODE_LEN = 64 unless const_defined?(:MAX_DECODE_LEN)
+  # Encoded decimals start at the historical 20 digits and grow until the
+  # printed number provably lies inside the encoded interval. The cap keeps
+  # the reply (and the matching :arith command) inside one IRC line.
+  MIN_ENCODE_DIGITS = 20 unless const_defined?(:MIN_ENCODE_DIGITS)
+  MAX_ENCODE_DIGITS = 450 unless const_defined?(:MAX_ENCODE_DIGITS)
 
   # Standard commands (scoped to channel, with automatic global fallback)
   cmd "arith <num>", desc: ":arith <num> - decode a float in [0, 1) or integer like 42 ('0.42') via live lexicon (channel/global)", method: :decode_cmd
@@ -84,9 +92,9 @@ class ArithLex < PluginBase
         next
       end
 
-      text = decode_from_model(model, x, max_len: 64)
+      text = decode_from_model(model, x, max_len: MAX_DECODE_LEN)
       scope_label = scope.end_with?(":global") ? " [global]" : ""
-      dec_str = rational_to_decimal_str(x, 10)
+      dec_str = display_unit_number(num_str, x)
       m.reply("#{m.user.nick}: #{text.inspect}#{scope_label} (x=#{dec_str})")
     end
   end
@@ -99,6 +107,10 @@ class ArithLex < PluginBase
     tokens = normalize_tokens(text)
     if tokens.empty?
       m.reply("#{m.user.nick}: nothing alphanumeric/space to encode")
+      return
+    end
+    if tokens.length > MAX_DECODE_LEN
+      m.reply("#{m.user.nick}: cannot encode: #{tokens.length} chars is over the #{MAX_DECODE_LEN}-char decode limit; it could never round-trip")
       return
     end
 
@@ -121,9 +133,8 @@ class ArithLex < PluginBase
       end
 
       begin
-        val = encode_with_model(model, tokens)
         scope_label = scope.end_with?(":global") ? " [global]" : ""
-        dec_str = rational_to_decimal_str(val, 20)
+        dec_str = encode_decimal_str(model, tokens)
         m.reply("#{m.user.nick}: #{dec_str}#{scope_label}")
       rescue ArgumentError => e
         m.reply("#{m.user.nick}: cannot encode: #{e.message}")
@@ -399,6 +410,18 @@ class ArithLex < PluginBase
     nil
   end
 
+  # Echo the number at the precision the user supplied, not a fixed 10
+  # decimal places. The decoder itself always used the full Rational;
+  # truncating the echo made it look like the value had been truncated too.
+  def display_unit_number(raw, x)
+    s = raw.to_s.strip
+    return x.to_s if s.include?("/")
+    return "0.#{s}" if s.match?(/\A\d+\z/)
+    return "0#{s}" if s.start_with?(".")
+
+    s
+  end
+
   def rational_to_decimal_str(rat, precision = 20)
     return "0.0" if rat.nil? || rat.zero?
     scaled = (rat.numerator * (10**precision)) / rat.denominator
@@ -537,7 +560,7 @@ class ArithLex < PluginBase
     out
   end
 
-  def encode_with_model(model, tokens)
+  def encode_interval(model, tokens)
     low = Rational(0, 1)
     high = Rational(1, 1)
     prev_key = "<START>"
@@ -551,6 +574,35 @@ class ArithLex < PluginBase
       prev_key = sym == END_SYM ? "<START>" : sym
     end
 
+    [low, high]
+  end
+
+  def encode_with_model(model, tokens)
+    low, high = encode_interval(model, tokens)
     (low + high) / 2
+  end
+
+  # Decimal string for the encoded interval, with enough digits that the
+  # printed number itself lies inside [low, high). Printing the exact
+  # midpoint truncated to a fixed 20 digits was the truncation bug: once
+  # the interval is narrower than 1e-20 (any string with a few rare
+  # transitions), the truncated value falls outside the interval and
+  # decoding drifts. Starting at 20 digits keeps the historical output
+  # byte-identical whenever that output was already exact.
+  def encode_decimal_str(model, tokens)
+    low, high = encode_interval(model, tokens)
+    mid = (low + high) / 2
+    precision = MIN_ENCODE_DIGITS
+
+    loop do
+      scale = 10**precision
+      candidate = Rational((mid * scale).floor, scale)
+      return rational_to_decimal_str(candidate, precision) if candidate >= low && candidate < high
+
+      precision += 1
+      if precision > MAX_ENCODE_DIGITS
+        raise ArgumentError, "needs more than #{MAX_ENCODE_DIGITS} decimal digits to encode exactly; try a shorter string"
+      end
+    end
   end
 end
