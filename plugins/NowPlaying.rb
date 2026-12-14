@@ -20,7 +20,7 @@ require 'uri'
 # endpoint can't be reached — it sends nothing at all, no message, no
 # error (failures are logged to stdout only).
 class NowPlaying < PluginBase
-  NOW_PLAYING_URL = 'https://tunes.casuconsulto.click/api/player/now'
+  NOW_PLAYING_URL = 'https://api.casuconsulto.click/player/now'
 
   cmd "np", desc: ":np - show what oz is now playing in la.playa"
   subcmd "np", "link", desc: ":np.link - now playing, with the listen link", method: :np_link
