@@ -7,6 +7,7 @@ require 'uri'
 require 'open-uri'
 require_relative '../classes/Util.rb'
 require_relative '../classes/CloudInference.rb'
+require_relative '../classes/ModelListing.rb'
 require_relative '../classes/TokenLedger.rb'
 require_relative '../classes/SessionManager.rb'
 require_relative '../classes/ToolManager.rb'
@@ -65,7 +66,7 @@ class Ollama
   @@commands["ai.sandbox.reset"] = ":ai.sandbox reset - (ACL >= 50) wipe and reset the MarkusOS sandbox filesystem to a clean template"
   @@commands["ai.provider"] = ":ai.provider [<name>] - show active provider or switch to a live 343-harness provider (see :ai.providers)"
   @@commands["ai.providers"] = ":ai.providers - list all live 343-harness AI providers, priority, and readiness status"
-  @@commands["ai.models"] = ":ai.models [<provider>|regex] - (ACL >= 10) list live negotiated models from 343-harness"
+  @@commands["ai.models"] = ":ai.models [<provider>|regex] - (ACL >= 10) list live negotiated models from 343-harness, grouped by provider (long listings go to dpaste)"
   @@commands["ai.setmodel"] = ":ai.setmodel [<provider>:]<model> - (ACL >= 50) validate and switch the active model (and optional provider)"
   @@commands["ai.usage"] = ":ai.usage [month|users] - (alias: :ai.ledger) audit token usage ledger for today or this month"
   @@commands["ai.usage.month"] = ":ai.usage month - show monthly token consumption and request counts by provider"
@@ -1009,37 +1010,75 @@ class Ollama
 
     server = Util::Util.instance.hton("#{m.bot.config.server}:#{m.bot.config.port}")
     ci = CloudInference.instance
-    curr_prov = ci.normalize_provider(get_active_provider(server)) || 'harness'
 
-    target_prov = curr_prov
+    # Bare :ai.models lists every configured provider, grouped. A provider
+    # argument scopes to that provider; anything else is a regex filter
+    # applied across all providers. (Previously bare form targeted only the
+    # active provider, so a down active provider swallowed the whole reply.)
+    target_prov = nil
     filter = nil
 
     if filter_or_prov && !filter_or_prov.strip.empty?
       cand = filter_or_prov.strip
       norm = ci.normalize_provider(cand)
-      if norm
+      if norm && norm != 'harness'
         target_prov = norm
       else
         filter = cand
       end
     end
 
-    models = ci.models_for_provider(target_prov)
-    active = get_active_model(server, target_prov)
+    health = ci.cached_health
+    providers = target_prov ? [target_prov] : (ci.live_provider_names - ['harness'])
 
+    rxp = nil
     if filter && !filter.empty?
-      rxp = filter.start_with?("/") && filter.end_with?("/") ? Regexp.new(filter[1..-2], Regexp::IGNORECASE) : Regexp.new(filter, Regexp::IGNORECASE) rescue /#{Regexp.escape(filter)}/i
-      models = models.select { |mod| mod.match?(rxp) }
+      rxp = begin
+        filter.start_with?("/") && filter.end_with?("/") ? Regexp.new(filter[1..-2], Regexp::IGNORECASE) : Regexp.new(filter, Regexp::IGNORECASE)
+      rescue RegexpError
+        /#{Regexp.escape(filter)}/i
+      end
     end
 
-    if models.empty?
-      m.reply("#{m.user.nick}: no live models found for '#{target_prov}'#{filter ? " matching '#{filter}'" : ""}.")
+    groups = providers.map do |prov|
+      models = ci.models_for_provider(prov)
+      models = models.select { |mod| mod.match?(rxp) } if rxp
+      group = { provider: prov, models: models, active_model: get_active_model(server, prov) }
+
+      # Ollama-protocol provider with liveness down: say so, naming the
+      # endpoint tried (local-ollama is oz's laptop ollama over tailscale;
+      # down is expected while tailscale is). A filter that merely matches
+      # nothing is not "down".
+      entry = health.is_a?(Hash) ? (health['providers'] || []).find { |p| p['name'].to_s.downcase == prov } : nil
+      if entry && entry['protocol'].to_s.downcase == 'ollama' && health.dig('ollama', 'up') == false && !rxp
+        group[:down] = true
+        group[:endpoint] = health.dig('ollama', 'base_url')
+        group[:models] = []
+      end
+      group
+    end
+
+    if ModelListing.total_models(groups).zero? && groups.none? { |g| g[:down] }
+      scope = target_prov ? " for '#{target_prov}'" : ''
+      m.reply("#{m.user.nick}: no live models found#{scope}#{filter ? " matching '#{filter}'" : ''}.")
       return
     end
 
-    display = models.take(15).map { |mod| mod == active ? "#{mod} [ACTIVE]" : mod }.join(" | ")
-    more = models.length > 15 ? " (+#{models.length - 15} more; pass a filter regex)" : ""
-    m.reply("#{m.user.nick}: #{target_prov} models (#{models.length}): #{display}#{more}")
+    paste_url = nil
+    if ModelListing.needs_paste?(groups)
+      # Long listing: full text to dpaste (Util::PasteMaker), compact
+      # summary in channel. Paste failure falls back to truncated inline.
+      begin
+        paste_url = paste(ModelListing.full_text(groups, filter), 'ai.models')
+      rescue => e
+        puts "[ai.models] paste failed: #{e}"
+        paste_url = nil
+      end
+    end
+
+    ModelListing.reply_lines(m.user.nick, groups, paste_url, filter).each do |line|
+      m.reply(line)
+    end
   end
 
   # Search remote Ollama registry for potential models to download
