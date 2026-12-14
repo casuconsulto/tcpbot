@@ -116,6 +116,22 @@ sleep 0.8
 puts "7. Decode 42 output: #{m_dec42.replies.last}"
 raise "Decode 42 failed" unless m_dec42.replies.last.include?("x=0.42)")
 
+# 7b. The x= echo preserves the supplied decimal exactly: every digit,
+# trailing zeros included, no 10-place truncation, no re-rounding.
+supplied = "0.2455815289018657310700"
+m_echo = MockMessage.new(bot, ":arith #{supplied}")
+plugin.decode_cmd(m_echo, supplied)
+sleep 0.8
+puts "7b. Full-precision echo output: #{m_echo.replies.last}"
+raise "Echo did not preserve supplied precision exactly" unless m_echo.replies.last.include?("x=#{supplied})")
+
+# 7c. Fraction input echoes as supplied too, not reduced.
+m_frac = MockMessage.new(bot, ":arith 2/4")
+plugin.decode_cmd(m_frac, "2/4")
+sleep 0.8
+puts "7c. Fraction echo output: #{m_frac.replies.last}"
+raise "Fraction echo was not preserved as supplied" unless m_frac.replies.last.include?("x=2/4)")
+
 # 8. Regression: "dong doctor" (live, dec 13 2026). The encoder printed
 # 0.24558152890186573107 -- the exact midpoint truncated to 20 digits --
 # which fell outside the encoded interval, so decoding drifted to
