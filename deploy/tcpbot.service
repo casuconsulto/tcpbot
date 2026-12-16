@@ -1,0 +1,30 @@
+# tcpbot production unit — ec2 since dec 16 2026 (oz ruling: ec2 houses
+# bouncer + tcpbot; warp dropped same day to fund the ram).
+# install: cp deploy/tcpbot.service /etc/systemd/system/ && systemctl daemon-reload
+# layout: /srv/projects/tcpbot, user ubuntu, ruby 3.2, bundle path vendor/bundle.
+# harness: 343-harness stays on cloudzy; ec2 reaches it via harness-tunnel
+# (127.0.0.1:18085 -> cloudzy 127.0.0.1:8085), so .env HARNESS_URL=http://127.0.0.1:18085.
+# rollback: cloudzy install retained disabled (systemctl enable --now tcpbot there,
+# after stopping ec2 — never run both, same nick/sqlite).
+[Unit]
+Description=tcpbot IRC bot — ec2 since dec 16 2026 (harness via 18085 tunnel to cloudzy)
+After=network-online.target harness-tunnel.service
+Wants=network-online.target harness-tunnel.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/srv/projects/tcpbot
+Environment=MALLOC_ARENA_MAX=2
+ExecStart=/usr/local/bin/bundle exec ruby ./extendobot
+Restart=always
+RestartSec=10
+MemoryHigh=192M
+MemoryMax=288M
+OOMScoreAdjust=400
+
+[Install]
+WantedBy=multi-user.target
