@@ -69,6 +69,8 @@ class Music < PluginBase
   subcmd 'music', 'toggle', desc: ':music.toggle - play/pause toggle (acl 50)', method: :music_toggle, acl: CONTROL_ACL
   subcmd 'music', 'stop', desc: ':music.stop - stop playback (acl 50)', method: :music_stop, acl: CONTROL_ACL
   subcmd 'music', 'next', desc: ':music.next - next track (acl 50)', method: :music_next, acl: CONTROL_ACL
+  subcmd 'music', 'skip', desc: ':music.skip - skip track (acl 50)', method: :music_next, acl: CONTROL_ACL
+  subcmd 'music', 'start <n|query>', desc: ':music.start <n|query> - start song/playlist on station (acl 50)', method: :music_start, acl: CONTROL_ACL
   subcmd 'music', 'prev', desc: ':music.prev - previous track (acl 50)', method: :music_prev, acl: CONTROL_ACL
   subcmd 'music', 'queue <n|query>', desc: ':music.queue <n|query> - append song to queue (acl 50)', method: :music_queue, acl: CONTROL_ACL
   subcmd 'music', 'queue.next <n|query>', desc: ':music.queue.next <n|query> - play song next (acl 50)', method: :music_queue_next, acl: CONTROL_ACL
@@ -92,10 +94,37 @@ class Music < PluginBase
     format('%d:%02d', s / 60, s % 60)
   end
 
+  # Stream mode: station = primary session (desktop-daemon). Its
+  # poll_seen stays fresh while top-level heartbeat goes stale, so
+  # top-level stale/is_playing must not mask a playing station
+  # (oz dec 17 2026: :music.np nothing playing in stream mode).
+  def self.effective_now(data)
+    return data unless data.is_a?(Hash)
+    sessions = data['sessions']
+    return data unless sessions.is_a?(Array)
+    primary = sessions.find { |s| s.is_a?(Hash) && s['session_id'] == data['primary_session_id'] }
+    primary ||= sessions.find { |s| s.is_a?(Hash) && !s['stale'] }
+    return data if primary.nil? || primary['stale']
+    np = primary['now_playing']
+    return data unless np.is_a?(Hash) && !np['track_id'].to_s.empty?
+    eff = data.dup
+    eff['stream'] = true
+    eff['stale'] = false
+    eff['is_playing'] = !!np['is_playing']
+    eff['position_known'] = !data['stale']
+    track = data['track']
+    unless track.is_a?(Hash) && track['track_id'] == np['track_id']
+      eff['track'] = { 'track_id' => np['track_id'], 'title' => np['track_id'].to_s, 'artist' => '' }
+      eff['position_known'] = false
+    end
+    eff
+  end
+
   # Honest now-playing line; explicit command, so paused/nothing get
   # an answer instead of old :np silence. nil only on bad shape.
-  def self.format_now(data, with_link)
-    return '♪ music: player unreachable' unless data.is_a?(Hash)
+  def self.format_now(raw, with_link)
+    return '♪ music: player unreachable' unless raw.is_a?(Hash)
+    data = effective_now(raw)
     track = data['track']
     unless track.is_a?(Hash) && !track['title'].to_s.strip.empty?
       return '♪ music: nothing playing'
@@ -105,9 +134,9 @@ class Music < PluginBase
     return '♪ music: nothing playing (player stale)' if data['stale']
 
     state = data['is_playing'] ? 'playing' : 'paused'
-    line = "♪ #{state}: #{title}"
+    line = "♪ #{state}#{data['stream'] ? ' (radio)' : ''}: #{title}"
     line += " - #{artist}" unless artist.empty?
-    if data['duration'].to_f.positive?
+    if data['position_known'] != false && data['duration'].to_f.positive?
       line += " [#{fmt_time(data['position'])}/#{fmt_time(data['duration'])}]"
     end
     if data['queue_total'].to_i.positive?
@@ -356,7 +385,22 @@ class Music < PluginBase
   end
 
   def self.fetch_now
-    http_json(URI("#{API_BASE}/now"))
+    data = http_json(URI("#{API_BASE}/now"))
+    eff = effective_now(data)
+    # stream track rotated past top-level metadata: resolve title
+    if eff.is_a?(Hash) && eff['stream'] && eff['track'].is_a?(Hash) &&
+       eff['track']['title'] == eff['track']['track_id']
+      lib = library
+      entry = lib&.find { |t| t['id'].to_s == eff['track']['track_id'].to_s }
+      if entry
+        eff = eff.dup
+        eff['track'] = eff['track'].merge('title' => entry['title'].to_s,
+                                          'artist' => entry['artist'].to_s,
+                                          'short_url' => entry['short_url'],
+                                          'listen_url' => entry['listen_url'])
+      end
+    end
+    eff
   end
 
   def self.command_key(env = ENV)
@@ -526,6 +570,15 @@ class Music < PluginBase
 
   def music_prev(m)
     control(m, 'prev')
+  end
+
+  # start = playlist by name if it matches one, else song now.
+  def music_start(m, arg)
+    data = self.class.http_json(URI("#{API_BASE}/playlists"))
+    lists = data.is_a?(Hash) ? data['playlists'] : nil
+    matches = lists.is_a?(Array) ? self.class.playlist_match(lists, arg.to_s) : nil
+    return music_playlist(m, arg) if matches && matches.length == 1
+    music_play_track(m, arg)
   end
 
   def music_play_track(m, arg)
@@ -737,6 +790,8 @@ class Music < PluginBase
     data = st[:last_now]
     return unless data.is_a?(Hash) && data['track'].is_a?(Hash)
     return if data['stale']
+    # stream mode without fresh position: cannot sync lyrics honestly
+    return if data['position_known'] == false
     sched = st[:scheduler]
     return if sched.nil? || sched.empty?
     playing = !!data['is_playing']

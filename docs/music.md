@@ -212,3 +212,19 @@ coordination spec, for when oz wants the fold:
 - player layer: `cmd:playlist`, radio pls/mp3 endpoints.
 - oz eyeball: lyric line timing/lead, min-interval feel in
   #tcpdirect, acl-50 = oz-only-until-granted.
+
+## stream-mode np + driving (oz dec 17 2026)
+oz: ":music.np nothing playing stream mode fix" + "music command
+entirely driving radio stream mode". mechanism: station =
+primary session (desktop-daemon), poll_seen fresh + now_playing
+is_playing true, while top-level heartbeat stale/is_playing false;
+formatter read top-level only. fix: effective_now() — fresh
+primary session overrides stale top-level, radio marker, position
+omitted when unknown, rotated track title resolved from library,
+lyrics scheduler skips when position unknown. driving surface
+already acl50 via command api (play/pause/toggle/stop/next/prev/
+queue/queue.next/playlist/volume/mute/shuffle/repeat/seek);
+added :music.skip alias + :music.start <n|query> (playlist match
+else song). direct mode fallback: play-track/queue act on player
+queue; stream listeners follow station. playlist cmd still
+player-layer dependent (named error if api 400s).

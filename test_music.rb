@@ -31,6 +31,28 @@ class TestMusic < Minitest::Test
     assert_includes Music.format_now(nil, false), 'unreachable'
   end
 
+  def test_format_now_stream_mode_primary_session_overrides_stale_top
+    data = NOW.merge('is_playing' => false, 'stale' => true,
+                     'primary_session_id' => 'desktop-daemon',
+                     'sessions' => [{ 'session_id' => 'desktop-daemon', 'stale' => false,
+                                      'now_playing' => { 'track_id' => 'yt:x', 'is_playing' => true } }])
+    line = Music.format_now(data, true)
+    assert_includes line, 'playing (radio): BAH DAH'
+    refute_includes line, '[2:07'
+    assert_includes line, 'listen/0VRv2VKh'
+  end
+
+  def test_format_now_stream_rotated_track_and_idle_station
+    data = NOW.merge('stale' => true, 'primary_session_id' => 'desktop-daemon',
+                     'sessions' => [{ 'session_id' => 'desktop-daemon', 'stale' => false,
+                                      'now_playing' => { 'track_id' => 'yt:new', 'is_playing' => true } }])
+    assert_includes Music.format_now(data, false), 'playing (radio): yt:new'
+    idle = NOW.merge('stale' => true, 'primary_session_id' => 'desktop-daemon',
+                     'sessions' => [{ 'session_id' => 'desktop-daemon', 'stale' => true,
+                                      'now_playing' => { 'track_id' => 'yt:x', 'is_playing' => true } }])
+    assert_includes Music.format_now(idle, false), 'nothing playing (player stale)'
+  end
+
   def test_parse_lrc_basic_multi_stamp_offset_metadata_empties
     lrc = <<~LRC
       [ti:Some Song]
