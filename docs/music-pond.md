@@ -149,9 +149,8 @@ confirm flow: destructive replies "confirm with :music.pond.confirm
 4. pause/bump in v1 or status/list/add/retry/cancel first?
    recommendation v1 = status/list/add/retry/cancel/failed,
    pause/bump/delete/drain v2.
-5. does pond.add belong to everyone (acl 0 request-a-song, the
-   radio-station social shape) with acl only on management?
-   oz said command for high acl; request path may differ.
+5. resolved dec 17 2026 00:03 cst: everything acl-gated, no
+   acl0 request-a-song [prov: a, oz tapped].
 
 ## add + search amendment (oz dec 17 2026 00:03 cst) [prov: c shape]
 
@@ -176,6 +175,16 @@ replies not-supported-yet, neither silently falls back.
 | `:music.pond.add <url>` | enqueue by url; url is authority on source (youtube/soundcloud/suno detected pond-side, same as web paste) |
 | `:music.pond.add <n>` | enqueue result n from caller's last search (see below) |
 | `:music.pond.add <query>` | search youtube, one clear winner enqueues, else numbered list + add-by-number; never guess (same rule as :music.play) |
+| `:music.add <string>` | search youtube (default provider), enqueue **first result** — oz dec 17 2026 00:03 cst exact: ":music.add with a string will search and add the first result it finds for the string" [prov: a]. deliberately guesses, unlike pond.add query: reply names exactly what was added (uploader - title, duration, job id) so wrong-match is visible and cancellable via :music.pond.cancel <id> |
+| `:music.add <url>` | direct enqueue, url authority on source [prov: c, presumed parallel to pond.add url] |
+
+:music.add is the fast path at :music level (not .pond) —
+string in, first hit queued, no numbered-list round trip.
+dedupe outcomes still reply distinctly (in library / queued /
+tombstoned, no enqueue); first result tombstoned does not fall
+through to second result silently — reply says so, caller can
+search + add-by-number instead. no results → error, nothing
+queued. acl: gated like everything else, see below.
 
 search reply, irc-safe: header line (provider, query, count),
 then ≤8 numbered lines `n. uploader - title (m:ss) [in library|queued]`
@@ -206,15 +215,13 @@ so the choice is informed before add. pond-side: enqueue api
 must return these as distinct statuses, not generic error —
 gap 6 below.
 
-acl, pending oz call (open decision 5): spec both, default
-management gated. option A (default in tables above): search
-acl 10+, add acl 50+ with rest of mutations. option B: search
-+ add acl 0 (request-a-song social shape), management
-(retry/cancel/bump/pause/delete/drain) stays 50+/100+. either
-way search is never below add's tier, and tombstone override
-stays 100+. if B: per-nick queue cap (≤3 pending requests/nick,
-requester attribution gap 3 becomes load-bearing) so one nick
-can't flood the pond; oz/acl50 exempt.
+acl: everything acl-gated — oz dec 17 2026 00:03 cst tapped
+"everything acl-gated" over acl0 request-a-song [prov: a,
+resolves open decision 5]. search acl 10+, pond.add and
+:music.add acl 50+ with rest of mutations, management
+50+/100+ as tabled, tombstone override 100+. no acl0 path, no
+per-nick queue cap needed; requester attribution (gap 3) stays
+nice-to-have audit, not load-bearing.
 
 rate limits: search 4/min/nick (yt-dlp subprocess pond-side,
 40s timeout, youtube 429 wall is real — search shares egress
@@ -228,7 +235,8 @@ pond-side gaps, amendment adds:
 6. enqueue distinct dedupe statuses (in-library / queued /
    tombstoned) + queue position; search annotation needs
    library/queue lookup by (source, origin_id) batch.
-7. requester attribution (gap 3) required if acl-0 add.
+7. requester attribution (gap 3) audit-only now that add is
+   acl-gated, not load-bearing.
 8. bandcamp source end-to-end if oz wants `.search.bandcamp`
    real: source enum, ledger prefix, delegate eligibility,
    tagging. separate spec, not v1.
