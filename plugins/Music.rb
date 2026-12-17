@@ -457,7 +457,8 @@ class Music < PluginBase
   def music_help(m)
     m.reply("#{m.user.nick}: :music.now :music.np :music.search <q> :music.playlists " \
             ':music.pls :music.lyrics | control (acl 50): play pause next prev queue ' \
-            'playlist volume shuffle repeat seek lyrics.on/off | :help music')
+            'playlist volume shuffle repeat seek lyrics.on/off | pond (acl 10+): ' \
+            ':music.pond :music.pond.search <q> :music.add <string> | :help music')
   end
 
   def music_now(m)

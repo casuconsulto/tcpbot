@@ -245,3 +245,33 @@ no build until oz go. slices when greenlit: pond api gaps ->
 tcpbot plugin read-only -> mutations -> destructive + confirm.
 tests red-first, hot-reload deploy, dm/#hardchats-test proof,
 never #tcpdirect unprompted.
+
+## v1 implemented (oz build go dec 17 2026 00:12 cst)
+
+`plugins/MusicPond.rb` + `test_music_pond.rb` (stubbed http, no live
+pond in tests). gates: acl 10 status/list/failed/delegates/search,
+acl 50 pond.add/:music.add/retry/cancel, acl 100 tombstone override
+on add; delete/drain (acl 100) and pause/resume/bump/clear-done
+(acl 50) matchers reply not-yet. authname-keyed add-by-number state,
+5m expiry, consumed on successful add; retry/cancel `<n>` from the
+caller's last failed/list numbering. rate limits per nick: search
+4/min, add 5/min, retry/cancel 10/min, list/status/failed/delegates
+6/min. every mutation audit-logged (authname, acl, command, job,
+result; never token). replies sanitized/truncated, multi-line paced.
+
+api contract used: `GET /api/status`, `GET /api/queue`,
+`GET /api/delegates`, `GET /api/search?q=&source=&limit=8` (results
+annotated `state` in_library|queued|tombstoned when pond provides
+it), `POST /api/enqueue {url, origin:"irc:<authname>",
+override_tombstone}` returning distinct
+queued|in_library|already_queued|tombstoned + id/position,
+`POST /api/retry {id}`, `POST /api/cancel {id}`. parsing is
+defensive and payloads also carry legacy shapes
+(`playlist_url` / `{source,id,explicit}`, `job_id`) so the plugin
+works before and after the pond-side slice lands. bearer
+`POND_MACHINE_TOKEN` from env/.env, `POND_API_BASE` env, default
+`http://127.0.0.1:8471` (pond co-located with tcpbot on ec2);
+unset token = not-configured reply, `:music` unaffected.
+
+deploy: hot-reload only (HOT_RELOAD_AND_OPERATIONS.md §6), dm proof,
+never #tcpdirect unprompted, no junk enqueues for proof.
