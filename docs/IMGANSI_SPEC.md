@@ -86,3 +86,33 @@ glyphs dominate; mode flags; dither on/off; palette mapping golden;
 rle + byte cap; ssrf classification (private/loopback/metadata/link-local
 rejected, public allowed); url/content sniff; rmagick decode integration
 when gem present (solid + gradient png generated in-test).
+
+## parity vs sad's !img2irc (oz, dec 16 2026 21:18 cst)
+
+evidence: archive search img2irc in #tcpdirect — sad's bot (pyylmeaux,
+python img2irc package) invoked as e.g.
+`!img2irc <url> width 100 render irc render-mode dither blocks
+dither,balanced contrast 40 gamma 40 +sharpen saturation 10
+grayscale-tolerance 0`. upstream img2irc options checked against that.
+
+| sad / img2irc | :art.img |
+|---|---|
+| width N (100 used) | width N / bare N, clamp 16..100 (was 72) |
+| height/rows | height N, clamp 1..50, default 36 |
+| render irc (99 colours) | render irc -> irc99 palette; default stays mirc16 (hardchats renders >15 as default — deliberate divergence) |
+| render ansi (256) | render ansi -> irc99 codes (256 ansi escapes not irc-safe) |
+| render ansi24 | render ansi24 / truecolor |
+| render-mode dither | render-mode dither = blocks + balanced color dither |
+| blocks [types] | blocks (types accepted, full/half used) |
+| braille | braille mode |
+| dither,balanced | dither,balanced / dither=balanced (floyd-steinberg on palette error); plain dither = luminance fs |
+| contrast/gamma/saturation/brightness/hue N | same keys, percent-ish, 0 = no change |
+| +sharpen / sharpen | same |
+| grayscale / nograyscale | same |
+| grayscale-tolerance N | same (near-gray snaps to gray palette; nograyscale excludes grays unless already near-gray) |
+| normalize | same |
+| colorspace hsl/hsv/hsluv/lch | accepted; adjustments operate in hsv |
+| ascii glyphs | ours extra: hybrid/ascii modes (img2irc is blocks/braille) |
+| — | ours extra: ssrf-guarded fetch, cooldown, byte-cap downsample |
+
+adjustment scales are approximations of img2irc's, not bit-identical.

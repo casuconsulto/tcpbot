@@ -22,6 +22,17 @@ module ImgAnsiCore
     [0, 0, 252],     [255, 0, 255],   [127, 127, 127], [210, 210, 210]
   ].freeze
 
+  # mirc extended palette 16-98 (modern.ircdocs.horse/formatting)
+  PALETTE99 = (PALETTE + %w[
+    470000 472100 474700 324700 004700 00472c 004747 002747 000047 2e0047 470047 47002a
+    740000 743a00 747400 517400 007400 007449 007474 004074 000074 4b0074 740074 740045
+    b50000 b56300 b5b500 7db500 00b500 00b571 00b5b5 0063b5 0000b5 7500b5 b500b5 b5006b
+    ff0000 ff8c00 ffff00 b2ff00 00ff00 00ffa0 00ffff 008cff 0000ff a500ff ff00ff ff0098
+    ff5959 ffb459 ffff71 cfff60 6fff6f 65ffc9 6dffff 59b4ff 5959ff c459ff ff66ff ff59bc
+    ff9c9c ffd39c ffff9c e2ff9c 9cff9c 9cffdb 9cffff 9cd3ff 9c9cff dc9cff ff9cff ff94d3
+    000000 131313 282828 363636 4d4d4d 656565 818181 9f9f9f bcbcbc e2e2e2 ffffff
+  ].map { |h| [h[0,2].to_i(16), h[2,2].to_i(16), h[4,2].to_i(16)] }).freeze
+
   RAMP = ' .:-=+*#%@'
   MAX_LINE_BYTES = 440
   FLAT_DIST = 42.0      # top/bottom color distance below this = flat
@@ -38,8 +49,82 @@ module ImgAnsiCore
     Math.sqrt((2.0 * (a[0] - b[0])**2) + (4.0 * (a[1] - b[1])**2) + (3.0 * (a[2] - b[2])**2))
   end
 
-  def nearest_palette(rgb)
-    PALETTE.each_with_index.min_by { |p, _i| color_dist(rgb, p) }[1]
+  def nearest_palette(rgb, palette: PALETTE, nograyscale: false, grayscale_tolerance: nil)
+    near_gray = (rgb.max - rgb.min) <= (grayscale_tolerance || 16)
+    cands = palette.each_with_index.to_a
+    if nograyscale && !near_gray
+      chromatic = cands.reject { |c, _i| (c.max - c.min) <= 16 }
+      cands = chromatic unless chromatic.empty?
+    elsif !grayscale_tolerance.nil? && near_gray
+      grays = cands.select { |c, _i| (c.max - c.min) <= 16 }
+      cands = grays unless grays.empty?
+    end
+    cands.min_by { |c, _i| color_dist(rgb, c) }[1]
+  end
+
+  # image adjustments, img2irc-style percent-ish values (0 = no change):
+  # brightness/contrast/saturation +-100, gamma +-100 (positive brightens
+  # midtones), hue degrees, sharpen flag, grayscale flag, normalize flag.
+  def adjust_grid(grid, brightness: 0, contrast: 0, gamma: 0, saturation: 0,
+                  hue: 0, sharpen: false, grayscale: false, normalize: false)
+    g = grid.map { |row| row.map { |px| px.map(&:to_f) } }
+    if normalize
+      lums = g.flatten(1).map { |px| luminance(px) }
+      lo, hi = lums.minmax
+      if hi > lo
+        g = g.map { |row| row.map { |px| px.map { |v| (v - lo) * 255.0 / (hi - lo) } } }
+      end
+    end
+    exp = gamma.zero? ? 1.0 : 1.0 / (1.0 + gamma / 100.0)
+    g = g.map do |row|
+      row.map do |r, gr, b|
+        px = [r, gr, b].map { |v| 255.0 * ((v.clamp(0, 255) / 255.0)**exp) } unless gamma.zero?
+        px ||= [r, gr, b]
+        px = px.map { |v| ((v - 128.0) * (1.0 + contrast / 100.0)) + 128.0 } unless contrast.zero?
+        px = px.map { |v| v + brightness * 2.55 } unless brightness.zero?
+        unless saturation.zero? && hue.zero?
+          px = adjust_hsv(px, saturation, hue)
+        end
+        px = [luminance(px)] * 3 if grayscale
+        px.map { |v| v.round.clamp(0, 255) }
+      end
+    end
+    g = sharpen_grid(g) if sharpen
+    g
+  end
+
+  def adjust_hsv(rgb, saturation_pct, hue_deg)
+    r, g, b = rgb.map { |v| v.clamp(0, 255) / 255.0 }
+    max, min = [r, g, b].max, [r, g, b].min
+    d = max - min
+    h = if d.zero? then 0.0
+        elsif max == r then 60.0 * (((g - b) / d) % 6)
+        elsif max == g then 60.0 * (((b - r) / d) + 2)
+        else 60.0 * (((r - g) / d) + 4)
+        end
+    s = max.zero? ? 0.0 : d / max
+    h = (h + hue_deg) % 360.0
+    s = (s * (1.0 + saturation_pct / 100.0)).clamp(0.0, 1.0)
+    c = max * s
+    x = c * (1.0 - (((h / 60.0) % 2) - 1).abs)
+    m = max - c
+    rgb2 = case (h / 60.0).floor % 6
+           when 0 then [c, x, 0] when 1 then [x, c, 0] when 2 then [0, c, x]
+           when 3 then [0, x, c] when 4 then [x, 0, c] else [c, 0, x]
+           end
+    rgb2.map { |v| (v + m) * 255.0 }
+  end
+
+  def sharpen_grid(grid)
+    grid.each_with_index.map do |row, y|
+      row.each_with_index.map do |px, x|
+        neigh = [[x-1,y],[x+1,y],[x,y-1],[x,y+1]].filter_map { |nx, ny| grid[ny][nx] if ny.between?(0, grid.length-1) && nx.between?(0, row.length-1) }
+        px.each_with_index.map do |v, i|
+          avg_n = neigh.sum { |n| n[i] } / [neigh.length, 1].max.to_f
+          (v + (v - avg_n) * 0.8).round.clamp(0, 255)
+        end
+      end
+    end
   end
 
   def avg(a, b)
@@ -50,16 +135,21 @@ module ImgAnsiCore
   # mode: :hybrid | :ascii | :blocks. dither: nil = mode default.
   # truecolor: emit \x04RRGGBB instead of mirc codes.
   # Returns array of irc lines (strings with color codes).
-  def render(grid, mode: :hybrid, dither: nil, truecolor: false)
+  # palette: :mirc16 (default) | :irc99 (render irc) | :truecolor.
+  # dither: nil=mode default | true/false | :balanced (color error diffusion).
+  def render(grid, mode: :hybrid, dither: nil, truecolor: false, palette: nil,
+             nograyscale: false, grayscale_tolerance: nil)
     return [] if grid.nil? || grid.empty? || grid[0].empty?
 
+    palette ||= (truecolor ? :truecolor : :mirc16)
     dither = (mode == :ascii) if dither.nil?
-    lines = render_grid(grid, mode, dither, truecolor)
-    # byte cap: downsample grid horizontally until lines fit irc limit
+    opts = { palette: palette, nograyscale: nograyscale,
+             grayscale_tolerance: grayscale_tolerance }
+    lines = render_grid(grid, mode, dither, opts)
     g = grid
     while lines.any? { |l| l.bytesize > MAX_LINE_BYTES } && g[0].length > 16
       g = downsample_x(g)
-      lines = render_grid(g, mode, dither, truecolor)
+      lines = render_grid(g, mode, dither, opts)
     end
     lines
   end
@@ -70,11 +160,14 @@ module ImgAnsiCore
     end
   end
 
-  def render_grid(grid, mode, dither, truecolor)
+  def render_grid(grid, mode, dither, opts)
+    return render_braille(grid, opts) if mode == :braille
+
+    grid = color_dither(grid, opts) if dither == :balanced
     rows = grid.length
     cols = grid[0].length
     lum = grid.map { |row| row.map { |px| luminance(px) } }
-    lum = floyd_steinberg(lum) if dither
+    lum = floyd_steinberg(lum) if dither == true
 
     lines = []
     (0...rows).step(2) do |y|
@@ -84,9 +177,58 @@ module ImgAnsiCore
         bottom = grid[y + 1] ? grid[y + 1][x] : top
         cells << cell(top, bottom, lum, grid, x, y, mode)
       end
-      lines << encode_line(cells, truecolor)
+      lines << encode_line(cells, opts)
     end
     lines
+  end
+
+  # braille: 2x4 dots per cell, luminance threshold, fg = mean color
+  BRAILLE_BITS = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]].freeze
+  def render_braille(grid, opts)
+    lines = []
+    (0...grid.length).step(4) do |y|
+      cells = []
+      (0...grid[0].length).step(2) do |x|
+        bits = 0
+        pxs = []
+        4.times do |dy|
+          2.times do |dx|
+            px = grid[y + dy] && grid[y + dy][x + dx]
+            next unless px
+
+            pxs << px
+            bits |= BRAILLE_BITS[dy][dx] if luminance(px) > 96
+          end
+        end
+        mean = pxs.empty? ? [0, 0, 0] : [0, 1, 2].map { |i| pxs.sum { |p| p[i] } / pxs.length }
+        cells << [(0x2800 + bits).chr(Encoding::UTF_8), mean, nil]
+      end
+      lines << encode_line(cells, opts)
+    end
+    lines
+  end
+
+  # balanced dither: floyd-steinberg on palette quantization error (color)
+  def color_dither(grid, opts)
+    pal = opts[:palette] == :irc99 ? PALETTE99 : PALETTE
+    work = grid.map { |row| row.map { |px| px.map(&:to_f) } }
+    out = grid.map { |row| row.map(&:dup) }
+    work.each_with_index do |row, y|
+      row.each_with_index do |px, x|
+        idx = nearest_palette(px.map { |v| v.round.clamp(0, 255) }, palette: pal,
+                              nograyscale: opts[:nograyscale],
+                              grayscale_tolerance: opts[:grayscale_tolerance])
+        q = pal[idx]
+        out[y][x] = q.dup
+        err = px.each_with_index.map { |v, i| v - q[i] }
+        [[x+1,y,7],[x-1,y+1,3],[x,y+1,5],[x+1,y+1,1]].each do |nx, ny, w|
+          next unless ny.between?(0, work.length-1) && nx.between?(0, row.length-1)
+
+          3.times { |i| work[ny][nx][i] += err[i] * w / 16.0 }
+        end
+      end
+    end
+    out
   end
 
   # returns [char, fg_rgb, bg_rgb_or_nil]
@@ -149,13 +291,20 @@ module ImgAnsiCore
   end
 
   # rle encode: color code only on fg/bg change
-  def encode_line(cells, truecolor)
+  def encode_line(cells, opts)
+    truecolor = opts[:palette] == :truecolor
+    pal = opts[:palette] == :irc99 ? PALETTE99 : PALETTE
+    pick = lambda do |rgb|
+      truecolor ? rgb : nearest_palette(rgb, palette: pal,
+                                        nograyscale: opts[:nograyscale],
+                                        grayscale_tolerance: opts[:grayscale_tolerance])
+    end
     out = String.new(encoding: 'UTF-8')
     cur_fg = nil
     cur_bg = :unset
     cells.each do |char, fg, bg|
-      fg_key = truecolor ? fg : nearest_palette(fg)
-      bg_key = bg.nil? ? nil : (truecolor ? bg : nearest_palette(bg))
+      fg_key = pick.call(fg)
+      bg_key = bg.nil? ? nil : pick.call(bg)
       if fg_key != cur_fg || bg_key != cur_bg
         out << color_code(fg_key, bg_key, truecolor)
         cur_fg = fg_key

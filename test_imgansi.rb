@@ -132,5 +132,39 @@ check('imgansi alias kept', plugin_src.include?('cmd "imgansi <args>"'))
 check('ansi.img alias kept', plugin_src.include?('cmd "ansi.img <args>"'))
 check('usage names art.img', plugin_src.include?('usage: :art.img <url>'))
 
+# --- sad !img2irc parity options (dec 16 2026) ---
+# irc99 palette
+check('palette99 size', ImgAnsiCore::PALETTE99.length == 99)
+lines = ImgAnsiCore.render(flat, palette: :irc99)
+check('irc99: extended code used', lines.join.match?(/\x03(1[6-9]|[2-9]\d)/) || lines.join.include?("\x0304"))
+check('irc99 nearest exact', ImgAnsiCore.nearest_palette([0x47,0,0], palette: ImgAnsiCore::PALETTE99) == 16)
+# nograyscale / grayscale-tolerance
+check('nograyscale avoids gray', ![0,1,14,15].include?(ImgAnsiCore.nearest_palette([150,115,115], nograyscale: true)))
+check('gray tolerance snaps gray', [0,1,14,15].include?(ImgAnsiCore.nearest_palette([130,128,126], grayscale_tolerance: 8)))
+# adjustments
+g1 = ImgAnsiCore.adjust_grid([[[100,100,100]]], brightness: 10)
+check('brightness up', g1[0][0][0] > 100)
+g2 = ImgAnsiCore.adjust_grid([[[200,200,200]]], contrast: 40)
+check('contrast stretches', g2[0][0][0] > 200)
+g3 = ImgAnsiCore.adjust_grid([[[64,64,64]]], gamma: 40)
+check('gamma brightens midtone', g3[0][0][0] > 64)
+g4 = ImgAnsiCore.adjust_grid([[[200,100,100]]], saturation: 50)
+check('saturation spreads', (g4[0][0].max - g4[0][0].min) > 100)
+g5 = ImgAnsiCore.adjust_grid([[[200,100,50]]], grayscale: true)
+check('grayscale equal', g5[0][0].uniq.length == 1)
+g6 = ImgAnsiCore.adjust_grid([[[255,0,0]]], hue: 120)
+check('hue rotates red->green', g6[0][0][1] > 200 && g6[0][0][0] < 60)
+g7 = ImgAnsiCore.adjust_grid(grid(5,5){|x,y| x==2&&y==2 ? [255,255,255] : [0,0,0]}, sharpen: true)
+check('sharpen keeps peak', g7[2][2][0] >= 200)
+# braille mode
+lines = ImgAnsiCore.render(flat, mode: :braille)
+check('braille chars', strip_codes(lines[0]).chars.all? { |c| (0x2800..0x28FF).cover?(c.ord) })
+# balanced color dither differs / valid
+lines = ImgAnsiCore.render(grad, mode: :blocks, dither: :balanced, palette: :irc99)
+check('balanced dither renders', lines.length == 12 && lines.all? { |l| l.bytesize <= 440 })
+
+check('parse: render-mode in plugin', plugin_src.include?("'render-mode'"))
+check('parse: grayscale-tolerance in plugin', plugin_src.include?("'grayscale-tolerance'"))
+check('parse: width clamp 100', plugin_src.include?('clamp(16, 100)'))
 puts $failures.zero? ? 'all imgansi tests passed' : "#{$failures} failures"
 exit($failures.zero? ? 0 : 1)

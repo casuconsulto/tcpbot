@@ -5,7 +5,12 @@ require_relative '../classes/Util'
 require_relative '../classes/PluginBase'
 require_relative '../classes/ImgAnsi'
 
-# ImgAnsi — :art.img <url> [width] [hybrid|ascii|blocks] [dither|nodither] [truecolor]
+# ImgAnsi — :art.img <url> [width] [hybrid|ascii|blocks|braille] [dither|nodither]
+#   [truecolor] plus img2irc-style key-value options (sad's !img2irc parity,
+#   dec 16 2026): width N height N render irc|ansi|ansi24 render-mode
+#   dither|blocks|ascii|hybrid|braille blocks dither,balanced contrast N
+#   gamma N saturation N brightness N hue N +sharpen grayscale nograyscale
+#   grayscale-tolerance N normalize
 # (:art is the namespace for ansi art — oz, dec 16 2026; :imgansi and
 # :ansi.img kept as aliases)
 #
@@ -16,7 +21,7 @@ require_relative '../classes/ImgAnsi'
 class ImgAnsi < PluginBase
   COOLDOWN = 30
 
-  cmd "art.img <args>", desc: ":art.img <url> [width] [hybrid|ascii|blocks] [dither|nodither] [truecolor] - image to ansi/ascii art", method: :imgansi, name: "art.img"
+  cmd "art.img <args>", desc: ":art.img <url> [width] [hybrid|ascii|blocks|braille] [options: render irc, contrast N, gamma N, saturation N, +sharpen, dither,balanced ...] - image to ansi/ascii art", method: :imgansi, name: "art.img"
   cmd "imgansi <args>", desc: ":imgansi <url> ... - alias for :art.img", method: :imgansi
   cmd "ansi.img <args>", desc: ":ansi.img <url> ... - alias for :art.img", method: :imgansi, name: "ansi.img"
 
@@ -58,9 +63,12 @@ class ImgAnsi < PluginBase
     async(m) do
       begin
         bytes = ImgAnsiCore.fetch_image(opts[:url])
-        grid = ImgAnsiCore.decode_grid(bytes, opts[:width])
+        grid = ImgAnsiCore.decode_grid(bytes, opts[:width], max_rows: opts[:height])
+        grid = ImgAnsiCore.adjust_grid(grid, **opts[:adjust])
         lines = ImgAnsiCore.render(grid, mode: opts[:mode], dither: opts[:dither],
-                                         truecolor: opts[:truecolor])
+                                         palette: opts[:palette],
+                                         nograyscale: opts[:nograyscale],
+                                         grayscale_tolerance: opts[:grayscale_tolerance])
         if lines.empty?
           m.reply "#{m.user.nick}: art.img: nothing rendered"
         else
@@ -74,21 +82,80 @@ class ImgAnsi < PluginBase
     end
   end
 
+  # accepts our flag style and sad's !img2irc key-value style:
+  #   width 100 render irc render-mode dither blocks dither,balanced
+  #   contrast 40 gamma 40 +sharpen saturation 10 grayscale-tolerance 0
   def self.parse_args(args)
     parts = args.to_s.strip.split(/\s+/)
     url = parts.shift
-    return { error: 'usage: :art.img <url> [width] [hybrid|ascii|blocks]' } if url.nil? || url.empty?
+    return { error: 'usage: :art.img <url> [width] [hybrid|ascii|blocks|braille] [key value ...]' } if url.nil? || url.empty?
 
-    opts = { url: url, width: 56, mode: :hybrid, dither: nil, truecolor: false }
-    parts.each do |p|
-      case p.downcase
-      when 'hybrid', 'ascii', 'blocks' then opts[:mode] = p.downcase.to_sym
-      when 'dither' then opts[:dither] = true
-      when 'nodither' then opts[:dither] = false
-      when 'truecolor' then opts[:truecolor] = true
-      when /\A\d+\z/ then opts[:width] = p.to_i.clamp(16, 72)
-      else return { error: "unknown option #{p}" }
+    opts = { url: url, width: 56, height: 36, mode: :hybrid, dither: nil,
+             palette: :mirc16, nograyscale: false, grayscale_tolerance: nil,
+             adjust: { brightness: 0, contrast: 0, gamma: 0, saturation: 0,
+                       hue: 0, sharpen: false, grayscale: false, normalize: false } }
+    i = 0
+    while i < parts.length
+      p = parts[i].downcase
+      key, eq, val = p.partition('=')
+      take = lambda do
+        if eq == '='
+          val
+        else
+          i += 1
+          parts[i]&.downcase
+        end
       end
+      case key
+      when 'hybrid', 'ascii', 'braille' then opts[:mode] = key.to_sym
+      when 'blocks'
+        opts[:mode] = :blocks
+        take.call if eq == '=' # block types accepted, half/full used
+      when 'dither'
+        v = eq == '=' ? val : nil
+        opts[:dither] = (v == 'balanced' ? :balanced : true)
+      when 'dither,balanced' then opts[:dither] = :balanced
+      when 'nodither', 'no-dither' then opts[:dither] = false
+      when 'truecolor', 'ansi24' then opts[:palette] = :truecolor
+      when 'irc99', '99' then opts[:palette] = :irc99
+      when 'width' then opts[:width] = take.call.to_i.clamp(16, 100)
+      when 'height', 'rows' then opts[:height] = take.call.to_i.clamp(1, 50)
+      when 'render'
+        case take.call
+        when 'irc', 'ansi' then opts[:palette] = :irc99 # ansi256 -> irc99 codes
+        when 'ansi24', 'truecolor' then opts[:palette] = :truecolor
+        when '16', 'mirc16' then opts[:palette] = :mirc16
+        else return { error: 'render: irc|ansi|ansi24' }
+        end
+      when 'render-mode', 'render_mode'
+        case take.call
+        when 'dither' then opts[:mode] = :blocks; opts[:dither] = :balanced
+        when 'blocks' then opts[:mode] = :blocks
+        when 'ascii' then opts[:mode] = :ascii
+        when 'hybrid' then opts[:mode] = :hybrid
+        when 'braille' then opts[:mode] = :braille
+        else return { error: 'render-mode: dither|blocks|ascii|hybrid|braille' }
+        end
+      when 'contrast' then opts[:adjust][:contrast] = take.call.to_f.clamp(-100, 200)
+      when 'gamma' then opts[:adjust][:gamma] = take.call.to_f.clamp(-100, 200)
+      when 'saturation' then opts[:adjust][:saturation] = take.call.to_f.clamp(-100, 200)
+      when 'brightness' then opts[:adjust][:brightness] = take.call.to_f.clamp(-100, 100)
+      when 'hue' then opts[:adjust][:hue] = take.call.to_f % 360
+      when 'sharpen', '+sharpen' then opts[:adjust][:sharpen] = true
+      when 'grayscale', 'greyscale' then opts[:adjust][:grayscale] = true
+      when 'nograyscale', 'no-grayscale', 'nogreyscale' then opts[:nograyscale] = true
+      when 'grayscale-tolerance', 'greyscale-tolerance'
+        v = take.call
+        opts[:grayscale_tolerance] = v.nil? ? 16 : v.to_i.clamp(0, 255)
+      when 'normalize', 'normalise' then opts[:adjust][:normalize] = true
+      when 'colorspace', 'colourspace'
+        v = take.call
+        return { error: 'colorspace: hsl|hsv|hsluv|lch' } unless %w[hsl hsv hsluv lch].include?(v)
+        # accepted for parity; saturation/hue operate in hsv
+      when /\A\d+\z/ then opts[:width] = key.to_i.clamp(16, 100)
+      else return { error: "unknown option #{parts[i]}" }
+      end
+      i += 1
     end
     opts
   end
