@@ -5,6 +5,10 @@ beneficial to add a retention pond command to it for people with
 high enough acl", then "command is :music.pond". "might be
 beneficial" = discussion, not build order. everything below oz's
 two sentences is tacitus framing [prov: c] unless tagged.
+amendment dec 17 2026 00:03 cst, oz exact: "also
+:music.pond.add. :music.pond.search[.youtube/soundcloud/whatever]
+to find music as well" [prov: a for the two commands existing;
+shape below is tacitus framing].
 
 ## what the retention pond is (grounded)
 
@@ -148,6 +152,86 @@ confirm flow: destructive replies "confirm with :music.pond.confirm
 5. does pond.add belong to everyone (acl 0 request-a-song, the
    radio-station social shape) with acl only on management?
    oz said command for high acl; request path may differ.
+
+## add + search amendment (oz dec 17 2026 00:03 cst) [prov: c shape]
+
+grounded sources (retention-pond app.py today): search exists
+for youtube (ytsearch) and soundcloud (scsearch) via
+GET /api/search?q=&source=&offset=&limit= (authed, limit ≤20,
+results id/title/uploader/duration/url); suno search returns 501
+(needs signed-in session, verified dec 9 2026) — suno is
+url-paste only; bandcamp is not in the pipeline at all (no
+source, no ledger prefix) — adding it is pond-side work (yt-dlp
+supports it, but source/ledger/tagging/delegate paths don't),
+not a tcpbot flag. so v1 providers: youtube, soundcloud.
+`.search.suno` replies paste-url guidance; `.search.bandcamp`
+replies not-supported-yet, neither silently falls back.
+
+| command | does |
+|---|---|
+| `:music.pond.search <query>` | youtube search (default provider — oz dec 17 2026 00:03 cst exact: ".search without a provider defaults to youtube" [prov: a]) |
+| `:music.pond.search.youtube <query>` | same, explicit |
+| `:music.pond.search.soundcloud <query>` | soundcloud search |
+| `:music.pond.search.<other> <query>` | unknown provider: error naming supported set, no fallback guess |
+| `:music.pond.add <url>` | enqueue by url; url is authority on source (youtube/soundcloud/suno detected pond-side, same as web paste) |
+| `:music.pond.add <n>` | enqueue result n from caller's last search (see below) |
+| `:music.pond.add <query>` | search youtube, one clear winner enqueues, else numbered list + add-by-number; never guess (same rule as :music.play) |
+
+search reply, irc-safe: header line (provider, query, count),
+then ≤8 numbered lines `n. uploader - title (m:ss) [in library|queued]`
+truncated ~180 chars, no urls in list (noise + length; url
+echoed once on add), control chars stripped, one privmsg per
+line paced like :music replies. footer: `add with
+:music.pond.add <n> (expires 5m)`. more results: repeat search
+with `page 2` suffix mapping to api offset — v1.1, not v1.
+
+add-by-number state: per authname (not nick, not channel),
+last search only, {provider, query, results[id,url,title],
+expires_at}, 5 minute expiry, replaced by next search, consumed
+on successful add (re-adding same n needs re-search — dedupe
+would catch it anyway, but consumed is clearer). expired/absent
+→ error naming the fix (search again), never enqueues a guess.
+state lives tcpbot-side in memory; hot reload drops it, error
+path covers that.
+
+dedupe, checked before enqueue and shown in search results:
+pond ledger keyed (source, origin_id) already knows library +
+tombstones; queue checked for same key. outcomes reply
+distinctly: already in library (name track, no enqueue),
+already queued (position if known), tombstoned/deleted (no
+enqueue below acl 100; acl 100+ add overrides tombstone —
+matches playlist-resubmit skip semantics, override is explicit
+single-add only). search results annotate [in library]/[queued]
+so the choice is informed before add. pond-side: enqueue api
+must return these as distinct statuses, not generic error —
+gap 6 below.
+
+acl, pending oz call (open decision 5): spec both, default
+management gated. option A (default in tables above): search
+acl 10+, add acl 50+ with rest of mutations. option B: search
++ add acl 0 (request-a-song social shape), management
+(retry/cancel/bump/pause/delete/drain) stays 50+/100+. either
+way search is never below add's tier, and tombstone override
+stays 100+. if B: per-nick queue cap (≤3 pending requests/nick,
+requester attribution gap 3 becomes load-bearing) so one nick
+can't flood the pond; oz/acl50 exempt.
+
+rate limits: search 4/min/nick (yt-dlp subprocess pond-side,
+40s timeout, youtube 429 wall is real — search shares egress
+with downloads, breaker state in status), add 5/min/nick
+(existing enqueue limit), add-by-number counts as add. search
+in channel replies in channel; dm search replies dm. no search
+result caching across nicks v1 (stale-number confusion);
+identical query cache 60s pond-side is v1.1 if 429s bite.
+
+pond-side gaps, amendment adds:
+6. enqueue distinct dedupe statuses (in-library / queued /
+   tombstoned) + queue position; search annotation needs
+   library/queue lookup by (source, origin_id) batch.
+7. requester attribution (gap 3) required if acl-0 add.
+8. bandcamp source end-to-end if oz wants `.search.bandcamp`
+   real: source enum, ledger prefix, delegate eligibility,
+   tagging. separate spec, not v1.
 
 no build until oz go. slices when greenlit: pond api gaps ->
 tcpbot plugin read-only -> mutations -> destructive + confirm.
