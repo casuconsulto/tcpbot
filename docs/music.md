@@ -228,3 +228,8 @@ added :music.skip alias + :music.start <n|query> (playlist match
 else song). direct mode fallback: play-track/queue act on player
 queue; stream listeners follow station. playlist cmd still
 player-layer dependent (named error if api 400s).
+search (oz dec 17 14:07 cst): matches title+artist+album, up to 25
+numbered results per nick each with stable [track_id], long lists
+dpaste via Util::PasteMaker (top 5 inline + link), :music.play <n>
+plays entry n from caller's last search, :music.play <id> plays by
+stable id. same for queue/start.

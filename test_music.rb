@@ -53,6 +53,13 @@ class TestMusic < Minitest::Test
     assert_includes Music.format_now(idle, false), 'nothing playing (player stale)'
   end
 
+  def test_search_matches_artist_and_album
+    tracks = [{ 'id' => 'sc:1', 'title' => 'foo', 'artist' => 'yung innanet', 'album' => 'ri%' },
+              { 'id' => 'sc:2', 'title' => 'bar', 'artist' => 'someone', 'album' => nil }]
+    assert_equal ['sc:1'], Music.rank_search(tracks, 'innanet').map { |t| t['id'] }
+    assert_equal ['sc:1'], Music.rank_search(tracks, 'ri').map { |t| t['id'] }
+  end
+
   def test_parse_lrc_basic_multi_stamp_offset_metadata_empties
     lrc = <<~LRC
       [ti:Some Song]

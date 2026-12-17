@@ -29,7 +29,7 @@ class Music < PluginBase
   CONTROL_ACL = 50
   LIBRARY_TTL = 600
   SEARCH_TTL = 600
-  SEARCH_LIMIT = 8
+  SEARCH_LIMIT = 25
 
   # State survives hot-reload (constant + ||=; reload re-evaluates this
   # file but must not orphan the lyrics thread or drop the cache).
@@ -164,14 +164,16 @@ class Music < PluginBase
     return 0 if q.empty?
     title = normalize(track['title'])
     artist = normalize(track['artist'])
+    album = normalize(track['album'])
     return 100 if title == q
     return 90 if "#{artist} #{title}" == q || "#{title} #{artist}" == q
     return 80 if title.start_with?(q)
     return 60 if title.include?(q)
     return 50 if artist == q
     return 40 if artist.include?(q)
+    return 35 if !album.empty? && album.include?(q)
     tokens = q.split
-    hay = "#{title} #{artist}"
+    hay = "#{title} #{artist} #{album}"
     hits = tokens.count { |t| hay.include?(t) }
     return 30 if hits == tokens.length
     (20.0 * hits / tokens.length).round
@@ -725,8 +727,22 @@ class Music < PluginBase
   end
 
   def reply_results(m, results)
-    parts = results.each_with_index.map { |t, i| "#{i + 1}. #{self.class.format_track(t)}" }
-    m.reply("♪ #{parts.join(' | ')}"[0, 450])
+    parts = results.each_with_index.map do |t, i|
+      "#{i + 1}. #{self.class.format_track(t)} [#{t['id']}]"
+    end
+    line = "♪ #{parts.join(' | ')}"
+    if line.length > 450
+      url = begin
+        paste(parts.join("\n"), 'music.search')
+      rescue StandardError
+        nil
+      end
+      if url
+        m.reply("♪ #{parts.first(5).join(' | ')} | +#{parts.length - 5} more: #{url} (:music.play <n> or <id>)"[0, 450])
+        return
+      end
+    end
+    m.reply(line[0, 450])
   end
 
   # Resolve <n|query> to one track; ambiguous query replies with the
@@ -741,6 +757,13 @@ class Music < PluginBase
       track = entry[:results][a.to_i - 1]
       return m.reply("♪ music: pick 1-#{entry[:results].length}") if track.nil?
       return yield(track)
+    end
+    if a.include?(':')
+      tracks = self.class.library
+      return m.reply('♪ music: library unreachable') if tracks.nil?
+      track = tracks.find { |t| t['id'].to_s == a }
+      return yield(track) if track
+      return m.reply("♪ music: no track id '#{a}'")
     end
     results = search_library(a)
     return m.reply('♪ music: library unreachable') if results.nil?
