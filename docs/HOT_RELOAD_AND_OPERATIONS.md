@@ -2,6 +2,10 @@
 
 This document describes how to deploy, run, supervise, and dynamically hot-reload **[0]** without dropping IRC connections.
 
+provenance (audit dec 16 2026): a=oz exact words+date, b=tacitus framing oz approved whole, c=tacitus inference unratified, d=unknown. untagged=descriptive/code fact, not an oz rule.
+
+sections 1-5: [prov: d — pre-existing, no oz attribution in doc]. section 6 tagged inline.
+
 ---
 
 ## 1. Environment & Prerequisites
@@ -96,11 +100,11 @@ bundle exec ruby verify.rb
 
 ---
 
-## 6. Deploy Rule: Hot-Reload, Do Not Restart (oz, dec 16 2026)
+## 6. Deploy Rule: Hot-Reload, Do Not Restart [prov: a core — oz dec 16 2026 21:16 cst tcpbot-on-bownser/hot-reload quote; procedure/exceptions below: c]
 
-Standing rule after the imgansi deploys (77b3414, f9de8e1) restarted tcpbot twice for no reason: the journal shows `[HotReloader] Successfully hot-reloaded...` in the same second systemd stopped the unit, both times. The watcher had already done the deploy; the restart was worker habit, and it cost a disconnect/reconnect in #tcpdirect each time. Restart is not the deploy mechanism. Hot-reload is.
+Standing rule after the imgansi deploys (77b3414, f9de8e1) restarted tcpbot twice for no reason: the journal shows `[HotReloader] Successfully hot-reloaded...` in the same second systemd stopped the unit, both times. The watcher had already done the deploy; the restart was worker habit, and it cost a disconnect/reconnect in #tcpdirect each time. Restart is not the deploy mechanism. Hot-reload is. [prov: a core; "standing rule" framing + incident account: c]
 
-### Normal deploy (classes/ or plugins/ changes, including brand-new plugin files)
+### Normal deploy (classes/ or plugins/ changes, including brand-new plugin files) [prov: c procedure]
 1. Sync the changed files into the live checkout (ec2: `/srv/projects/tcpbot`, not a git checkout — scp/rsync the files).
 2. Wait ~5s. The watcher polls every 0.5s, debounces 2s, syntax-checks, reloads all core files, then `reload_plugins` re-globs `plugins/*.rb`, unregisters, loads, and re-registers — new plugin files are picked up with no extra step (unknown mtime counts as changed).
 3. Verify in the journal, do not assume:
@@ -108,12 +112,12 @@ Standing rule after the imgansi deploys (77b3414, f9de8e1) restarted tcpbot twic
    journalctl -u tcpbot.service --since "-1min" | grep HotReloader
    ```
    Expect `Change detected in: <file>`, then `Successfully hot-reloaded N core files and plugins across 1 active bot(s)`. Confirm the pid is unchanged (`systemctl show tcpbot.service -p MainPID`) — same pid = no quit/join happened.
-4. Prove the command by DM to [0] (test/dm only, never unprompted #tcpdirect posts).
+4. Prove the command by DM to [0] (test/dm only, never unprompted #tcpdirect posts). [prov: c]
 
 ### Fallback if the watcher misses it
 `kill -HUP <pid>` (or SIGUSR1) triggers the same `reload_all`. In-chat: `:plug.hotswap` / `:plug.reload <name>` (ACL >= 100). A restart is still not the fallback.
 
-### Restart ONLY for these, with the reason named in the deploy report
+### Restart ONLY for these, with the reason named in the deploy report [prov: c — exception list is tacitus's, no oz quote found]
 - Gemfile/gem changes needing `bundle install` (a new native gem the running process cannot load — note: a gem already in the bundle, required lazily by a plugin, needs no restart; rmagick was already bundled before imgansi and did not justify one).
 - `extendobot` entrypoint changes (watcher/signal setup, boot sequence).
 - Environment, config, or systemd unit changes.
