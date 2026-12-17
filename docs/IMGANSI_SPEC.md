@@ -1,0 +1,81 @@
+# imgansi — image to ansi/ascii art for tcpbot
+
+oz, dec 16 2026 21:04 cst: revive the old planned image-to-ansi thing.
+21:05 refinement: ascii characters too, not just half-blocks — whatever
+characters are normally usable in irc. ascii art aesthetic; ansi blocks
+for large flat-color sections.
+
+## old thing search
+
+no prior implementation exists in repo/history: `rmagick` + `ascii-image`
+gems sit in the Gemfile unused, no img2ansi code, no `.ascii` command
+(`:art` serves the 56k art db). the gems are the fossil of the plan.
+this is a fresh design reviving the intent.
+
+## command surface
+
+- `:imgansi <url> [width] [hybrid|ascii|blocks] [dither|nodither] [truecolor]`
+- alias `:ansi.img <url> ...`
+- anyone may run it; cooldown 30s per nick, one render at a time bot-wide
+- width default 56, clamp 16..72; height cap 36 lines (vertical center-crop
+  past that, never distort)
+- errors are one short line: `imgansi: <reason>`
+
+## fetch safety (ssrf)
+
+- http/https only; host resolved before connect, every resolved address
+  must be public unicast (loopback/private/link-local/reserved/multicast
+  rejected, ipv4 + ipv6)
+- redirects: max 3, each hop revalidated the same way
+- 8mb body cap (streamed, abort past cap), 10s total timeout
+- content-type must be image/* when present; magic-byte sniff regardless
+  (png/jpeg/gif/webp/bmp) — non-image bodies rejected before decode
+- residual: dns rebinding between resolve and connect is not fully closed
+  (would need connect-to-validated-ip + sni pinning); accepted, noted
+
+## rendering
+
+grid: image resized to `width x 2*rows` samples (rmagick, first frame for
+animated, auto-orient, alpha composited on black). each output cell covers
+a vertical pair (top, bottom); half-block geometry cancels the ~1:2 char
+cell aspect, so no extra aspect correction.
+
+color: nearest mirc 16-color palette by weighted rgb distance — hardchats
+and classic clients render 0-15; codes past 15 mean "default" in hardchats,
+so 99-palette output would lose color there. `truecolor` flag emits
+`\x04RRGGBB` fg/bg for clients that support it (experimental, off default).
+
+per-cell choice, hybrid (default):
+- flat (top≈bottom and low neighbor gradient): `█` full block, fg = avg —
+  large flat-color sections read as solid ansi color
+- sharp horizontal edge (top/bottom far apart, low sideways gradient):
+  `▀` fg=top bg=bottom — edge preserved exactly
+- detail/gradient: ascii glyph from luminance ramp ` .:-=+*#%@`
+  (brighter = denser), fg = avg color, bg = darker of the pair
+
+modes: `blocks` = always `▀`; `ascii` = always glyph ramp (fg color,
+no bg). dithering: floyd-steinberg on luminance before glyph selection,
+default on in ascii mode, off in hybrid/blocks; `dither`/`nodither` override.
+
+run-length encoding: color codes emitted only on change. line byte cap
+440 (irc 512 limit minus prefix): renderer downsamples the grid and
+re-renders until every line fits.
+
+output paced via existing `send_throttled_lines`; no pastebin. burst will
+collapse to one art block in hardchats (desired); raw clients see colors.
+hardchats art-block expand renders mirc codes (its palette is 0-15, which
+is why 16-color is the default).
+
+## limits / rss
+
+one render at a time, decoded image freed after render, no threads outlive
+the command (async helper thread ends with the send). tcpbot cap 192/288m
+on ec2; watch rss across first uses.
+
+## tests
+
+`test_imgansi.rb`: flat grid -> blocks dominate; detailed/gradient grid ->
+glyphs dominate; mode flags; dither on/off; palette mapping golden;
+rle + byte cap; ssrf classification (private/loopback/metadata/link-local
+rejected, public allowed); url/content sniff; rmagick decode integration
+when gem present (solid + gradient png generated in-test).
