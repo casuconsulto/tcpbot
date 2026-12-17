@@ -124,5 +124,13 @@ rescue LoadError
   puts 'skip - rmagick not available'
 end
 
+# command naming: :art.img primary (oz dec 16 2026, :art is the ansi-art
+# namespace), :imgansi + :ansi.img aliases kept
+plugin_src = File.read(File.expand_path('plugins/ImgAnsi.rb', __dir__))
+check('art.img primary cmd', plugin_src.include?('cmd "art.img <args>"'))
+check('imgansi alias kept', plugin_src.include?('cmd "imgansi <args>"'))
+check('ansi.img alias kept', plugin_src.include?('cmd "ansi.img <args>"'))
+check('usage names art.img', plugin_src.include?('usage: :art.img <url>'))
+
 puts $failures.zero? ? 'all imgansi tests passed' : "#{$failures} failures"
 exit($failures.zero? ? 0 : 1)

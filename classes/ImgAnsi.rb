@@ -6,7 +6,7 @@ require 'resolv'
 require 'ipaddr'
 require 'openssl'
 
-# Image -> ansi/ascii art renderer + guarded fetcher for :imgansi.
+# Image -> ansi/ascii art renderer + guarded fetcher for :art.img (aliases :imgansi, :ansi.img).
 # Spec: docs/IMGANSI_SPEC.md
 #
 # Renderer is pure (pixel grid in, irc lines out) so it tests without

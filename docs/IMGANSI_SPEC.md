@@ -1,4 +1,4 @@
-# imgansi — image to ansi/ascii art for tcpbot
+# art.img (imgansi) — image to ansi/ascii art for tcpbot
 
 oz, dec 16 2026 21:04 cst: revive the old planned image-to-ansi thing.
 21:05 refinement: ascii characters too, not just half-blocks — whatever
@@ -14,12 +14,19 @@ this is a fresh design reviving the intent.
 
 ## command surface
 
-- `:imgansi <url> [width] [hybrid|ascii|blocks] [dither|nodither] [truecolor]`
-- alias `:ansi.img <url> ...`
+- `:art.img <url> [width] [hybrid|ascii|blocks] [dither|nodither] [truecolor]`
+  (oz, dec 16 2026 21:09-21:11 cst: ":art is the namespace for ansi art")
+- aliases `:imgansi <url> ...` and `:ansi.img <url> ...` (original names,
+  kept so nobody's muscle memory breaks)
+- namespace audit (dec 16 2026): every art-db command already lives under
+  `:art.*` (play/random/list/search/query/listen/done/cancel/status/user/
+  mine/info/throttle, plus unlisted aliases rand/capture/abort/author);
+  imgansi/ansi.img were the only outliers. no `.ascii` command exists in
+  tcpbot (sad.ascii is another bot), so nothing else to alias.
 - anyone may run it; cooldown 30s per nick, one render at a time bot-wide
 - width default 56, clamp 16..72; height cap 36 lines (vertical center-crop
   past that, never distort)
-- errors are one short line: `imgansi: <reason>`
+- errors are one short line: `art.img: <reason>`
 
 ## fetch safety (ssrf)
 

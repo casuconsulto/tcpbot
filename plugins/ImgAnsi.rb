@@ -5,7 +5,9 @@ require_relative '../classes/Util'
 require_relative '../classes/PluginBase'
 require_relative '../classes/ImgAnsi'
 
-# ImgAnsi — :imgansi <url> [width] [hybrid|ascii|blocks] [dither|nodither] [truecolor]
+# ImgAnsi — :art.img <url> [width] [hybrid|ascii|blocks] [dither|nodither] [truecolor]
+# (:art is the namespace for ansi art — oz, dec 16 2026; :imgansi and
+# :ansi.img kept as aliases)
 #
 # Image to ansi/ascii art. Hybrid default: flat regions render as ansi
 # color blocks, detail/gradient regions as colored ascii glyphs.
@@ -14,8 +16,9 @@ require_relative '../classes/ImgAnsi'
 class ImgAnsi < PluginBase
   COOLDOWN = 30
 
-  cmd "imgansi <args>", desc: ":imgansi <url> [width] [hybrid|ascii|blocks] [dither|nodither] [truecolor] - image to ansi/ascii art", method: :imgansi
-  cmd "ansi.img <args>", desc: ":ansi.img <url> ... - alias for :imgansi", method: :imgansi, name: "ansi.img"
+  cmd "art.img <args>", desc: ":art.img <url> [width] [hybrid|ascii|blocks] [dither|nodither] [truecolor] - image to ansi/ascii art", method: :imgansi, name: "art.img"
+  cmd "imgansi <args>", desc: ":imgansi <url> ... - alias for :art.img", method: :imgansi
+  cmd "ansi.img <args>", desc: ":ansi.img <url> ... - alias for :art.img", method: :imgansi, name: "ansi.img"
 
   def initialize(*args)
     super
@@ -28,13 +31,13 @@ class ImgAnsi < PluginBase
     nick = m.user.nick.downcase
     now = Time.now
     if @cooldowns[nick] && now - @cooldowns[nick] < COOLDOWN
-      m.reply "#{m.user.nick}: imgansi cooldown, #{(COOLDOWN - (now - @cooldowns[nick])).ceil}s"
+      m.reply "#{m.user.nick}: art.img cooldown, #{(COOLDOWN - (now - @cooldowns[nick])).ceil}s"
       return
     end
 
     opts = self.class.parse_args(args)
     if opts[:error]
-      m.reply "#{m.user.nick}: imgansi: #{opts[:error]}"
+      m.reply "#{m.user.nick}: art.img: #{opts[:error]}"
       return
     end
 
@@ -48,7 +51,7 @@ class ImgAnsi < PluginBase
       end
     end
     if busy
-      m.reply "#{m.user.nick}: imgansi busy, try again in a bit"
+      m.reply "#{m.user.nick}: art.img busy, try again in a bit"
       return
     end
 
@@ -59,12 +62,12 @@ class ImgAnsi < PluginBase
         lines = ImgAnsiCore.render(grid, mode: opts[:mode], dither: opts[:dither],
                                          truecolor: opts[:truecolor])
         if lines.empty?
-          m.reply "#{m.user.nick}: imgansi: nothing rendered"
+          m.reply "#{m.user.nick}: art.img: nothing rendered"
         else
-          send_throttled_lines(m, lines, 'imgansi')
+          send_throttled_lines(m, lines, 'art.img')
         end
       rescue ImgAnsiCore::FetchError => e
-        m.reply "#{m.user.nick}: imgansi: #{e.message}"
+        m.reply "#{m.user.nick}: art.img: #{e.message}"
       ensure
         @render_lock.synchronize { @rendering = false }
       end
@@ -74,7 +77,7 @@ class ImgAnsi < PluginBase
   def self.parse_args(args)
     parts = args.to_s.strip.split(/\s+/)
     url = parts.shift
-    return { error: 'usage: :imgansi <url> [width] [hybrid|ascii|blocks]' } if url.nil? || url.empty?
+    return { error: 'usage: :art.img <url> [width] [hybrid|ascii|blocks]' } if url.nil? || url.empty?
 
     opts = { url: url, width: 56, mode: :hybrid, dither: nil, truecolor: false }
     parts.each do |p|
