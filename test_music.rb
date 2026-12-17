@@ -192,11 +192,11 @@ class TestMusic < Minitest::Test
   def test_payload_shapes
     assert_equal({ 'cmd' => 'next' }, Music.build_payload('next'))
     assert_equal({ 'cmd' => 'volume', 'level' => 0.5 },
-                 Music.build_payload('volume', 'level' => 0.5))
+                 Music.build_payload('volume', { 'level' => 0.5 }))
     assert_equal({ 'cmd' => 'queue', 'track_id' => 'sc:1', 'title' => 't', 'next' => true },
-                 Music.build_payload('queue', 'track_id' => 'sc:1', 'title' => 't', 'next' => true))
+                 Music.build_payload('queue', { 'track_id' => 'sc:1', 'title' => 't', 'next' => true }))
     assert_equal({ 'cmd' => 'playlist', 'playlist_id' => 'sys:sc-mine', 'name' => 'soundcloud · mine' },
-                 Music.build_payload('playlist', 'playlist_id' => 'sys:sc-mine', 'name' => 'soundcloud · mine'))
+                 Music.build_payload('playlist', { 'playlist_id' => 'sys:sc-mine', 'name' => 'soundcloud · mine' }))
   end
 
   def test_playlist_match
@@ -222,10 +222,101 @@ class TestMusic < Minitest::Test
     assert_nil plain[0]['duration']
   end
 
-  def test_command_key_absent_and_unconfigured
-    assert_equal '', Music.command_key({})
+  def test_tcpbot_key_absent_and_unconfigured
+    no_env_file = '/nonexistent/.env'
+    assert_equal '', Music.tcpbot_key({}, env_file: no_env_file)
+    assert_equal 'sekrit', Music.tcpbot_key({ 'LAPLAYA_TCPBOT_KEY' => ' sekrit ' },
+                                            env_file: no_env_file)
+    # the old mcp command key env is deliberately not read anymore
+    assert_equal '', Music.tcpbot_key({ 'LAPLAYA_COMMAND_KEY' => 'sekrit' },
+                                      env_file: no_env_file)
     status, = Music.send_command({ 'cmd' => 'next' }, key: '')
     assert_equal :unconfigured, status
+  end
+
+  def test_payload_requested_by
+    assert_equal({ 'cmd' => 'next', 'requested_by' => 'oz' },
+                 Music.build_payload('next', {}, requested_by: 'oz'))
+    assert_equal({ 'cmd' => 'queue', 'track_id' => 'sc:1', 'requested_by' => 'some[nick]' },
+                 Music.build_payload('queue', { 'track_id' => 'sc:1' }, requested_by: 'some[nick]'))
+    # blank/absent nick omits the field (api mints via=tcpbot itself)
+    assert_equal({ 'cmd' => 'next' }, Music.build_payload('next', {}, requested_by: '  '))
+    assert_equal({ 'cmd' => 'next' }, Music.build_payload('next'))
+  end
+
+  def test_control_rate_limit_per_nick_sliding_window
+    store = {}
+    t0 = 10_000.0
+    Music::CONTROL_RATE_LIMIT.times do |i|
+      assert Music.control_allowed?('Oz', now: t0 + i, store: store),
+             "hit #{i + 1} within limit"
+    end
+    refute Music.control_allowed?('oz', now: t0 + 30, store: store),
+           '21st in a minute refused (nick case-insensitive)'
+    assert Music.control_allowed?('othernick', now: t0 + 30, store: store),
+           'limit is per nick'
+    assert Music.control_allowed?('oz', now: t0 + 61, store: store),
+           'window slides: oldest hits expire'
+  end
+
+  def test_audit_line_nick_cmd_track_no_key
+    line = Music.audit_line('oz', 'play-track',
+                            'track_id' => 'sc:1', 'title' => "song\ntitle")
+    assert_equal '[Music] control nick=oz cmd=play-track track=song title', line
+    assert_equal '[Music] control nick=oz cmd=next',
+                 Music.audit_line('oz', 'next')
+    assert_equal '[Music] control nick=oz cmd=playlist track=suno',
+                 Music.audit_line('oz', 'playlist',
+                                  'playlist_id' => 'sys:suno', 'name' => 'suno')
+  end
+
+  # control handler end to end with send_command stubbed: payload
+  # carries requested_by, reply is plain "sent" (no approval-card
+  # wording, oz dec 17 2026), rate limit refuses before sending.
+  def fake_message(nick)
+    replies = []
+    user = Struct.new(:nick).new(nick)
+    m = Struct.new(:user, :replies) do
+      def reply(text)
+        replies << text
+      end
+    end.new(user, replies)
+    [m, replies]
+  end
+
+  def with_stubbed_send(result)
+    sent = []
+    sc = Music.singleton_class
+    sc.alias_method :__orig_send_command, :send_command
+    Music.define_singleton_method(:send_command) do |payload, key: nil|
+      sent << payload
+      result
+    end
+    yield sent
+  ensure
+    sc.alias_method :send_command, :__orig_send_command
+    sc.remove_method :__orig_send_command
+  end
+
+  def test_control_sends_requested_by_and_replies_sent
+    m, replies = fake_message('replytestnick')
+    with_stubbed_send([:ok, {}]) do |sent|
+      Music.allocate.send(:control, m, 'next')
+      assert_equal [{ 'cmd' => 'next', 'requested_by' => 'replytestnick' }], sent
+    end
+    assert_equal ['♪ next sent'], replies
+    refute_includes replies.first, 'approval'
+  end
+
+  def test_control_rate_limited_sends_nothing
+    nick = 'ratelimitednick'
+    Music::CONTROL_RATE_LIMIT.times { Music.control_allowed?(nick) }
+    m, replies = fake_message(nick)
+    with_stubbed_send([:ok, {}]) do |sent|
+      Music.allocate.send(:control, m, 'next')
+      assert_empty sent
+    end
+    assert_includes replies.first, 'rate limited'
   end
 
   def test_help_entries_and_np_removed

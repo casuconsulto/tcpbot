@@ -54,47 +54,51 @@ nothing is sent — never guess between near matches.
 
 ## auth / acl model
 
-two independent gates, both must pass for control:
+**no approval card** (oz dec 17 2026 14:28 cst: "music requests no
+approval relay api same daemon"). this replaces the dec 16
+two-gate model (acl 50 + daemon approval card via the mcp command
+key). the gate now:
 
 1. **tcpbot acl 50** (`acl:` in PluginBase, nickserv-identified +
    acl row). today the acl table has exactly one human: oz (100 on
    ircd.chat:6697, 9001 legacy). so control is effectively oz-only
    until oz grants someone else with `:acl.add <nick> 50`. that is
-   the point: random channel users cannot hijack playback, and
-   cannot spam gate 2 either.
-2. **player approval card.** tcpbot sends the scoped command key
-   (`LAPLAYA_COMMAND_KEY` env), which the player api tags
-   origin=`mcp`; oz's desktop daemon holds mcp-origin playback
-   commands behind a yes/no/other card (45s timeout = deny). even an
-   acl-50 user therefore can't change playback silently — oz sees
-   the card. tcpbot never holds oz's session token (origin=`remote`
-   never gates, and that credential must not live on the bot).
-
-why not approval-card-only: card spam is a denial-of-attention
-attack, and if oz ever flips the daemon to auto-approve, card-only
-becomes silent hijack by anyone in channel. why not acl-only: a
-compromised/borrowed identified nick still shouldn't move playback
-without oz seeing it. defense in depth, each gate covers the
-other's failure mode. [tacitus framing; oz's constraint was "must
-not let random channel users hijack playback silently"]
+   the point: random channel users cannot hijack playback.
+2. **separate tcpbot relay credential.** tcpbot sends its own key
+   (`LAPLAYA_TCPBOT_KEY` env; player api env `PLAYER_TCPBOT_KEY`),
+   never the mcp command key and never oz's session token. the api
+   tags entries origin=`remote` (the daemon's no-gate contract, so
+   no card) plus via=`tcpbot` and requested_by=`<nick>` — those
+   fields are the audit record, and tcpbot logs one line per
+   mutation (nick, cmd, track; no key). the tcpbot key is
+   music-commands-only api-side: every `__dialogue` / `__view` /
+   `__hub` / `__diagnostics` / deck fan-out command is 403 for it,
+   and it can neither receive commands nor touch the result
+   channel. mcp-origin commands still approval-card as before;
+   only the tcpbot relay path is ungated.
+3. **per-nick rate limit:** 20 control commands/min in the plugin,
+   so a borrowed/compromised acl-50 nick can annoy but not flood
+   playback. over limit replies named rate-limited, nothing sent.
 
 lyrics on/off is acl 50 for the same reason: it's a channel-flood
 switch. lyrics *status* is public.
 
-key handling: `LAPLAYA_COMMAND_KEY` from env / tcpbot `.env`
+key handling: `LAPLAYA_TCPBOT_KEY` from env / tcpbot `.env`
 (cloudinference loads `.env` into ENV at boot; the plugin also reads
 `.env` directly as fallback, same pattern as pastebin key in Util).
 never committed, never logged, never echoed. unset → control
-commands reply `music: control not configured (LAPLAYA_COMMAND_KEY
+commands reply `music: control not configured (LAPLAYA_TCPBOT_KEY
 unset on tcpbot)` and read-only commands keep working. installing
-the key on ec2 is oz's/parent's step (value lives in casu-mcp env /
-player vercel secret; tcpbot needs its own copy in
+the key is oz's/parent's step: mint a fresh value, set it as
+`PLAYER_TCPBOT_KEY` on the player api and `LAPLAYA_TCPBOT_KEY` in
 `/srv/projects/tcpbot/.env`, then it takes effect on next hot-reload
-via the direct `.env` read — no restart).
+via the direct `.env` read — no restart. until both sides are set,
+control is inert (401 / not-configured), read-only keeps working.
 
-replies are honest about the gate: a queued command replies
-`♪ next sent (oz approval card may gate it)`, not "skipped". api
-rejections surface their error name; 401 says the key was rejected.
+replies are honest about delivery, not execution: a sent command
+replies `♪ next sent`, not "skipped" (the playing session polls;
+nothing has necessarily happened yet). api rejections surface their
+error name; 401 says the tcpbot key was rejected.
 
 ## stream vs direct modes
 
@@ -129,8 +133,9 @@ to COMMANDS, validate playlist_id (non-empty string ≤128), and in
 the playing client: resolve the playlist (same source as
 GET /player/playlists + library membership), replace the queue with
 its tracks (honoring current shuffle), start at track 1 (or a
-shuffle pick), toast the playlist name. approval-card gating comes
-free via origin tagging.
+shuffle pick), toast the playlist name. (landed dec 16–17 2026:
+`playlist` + `play-playlist` are in COMMANDS; via tcpbot it relays
+ungated like every :music control, see auth model.)
 
 until that lands, the api answers 400 `unknown command` and tcpbot
 replies with the named error: `music: playlist start not live on
@@ -198,17 +203,21 @@ coordination spec, for when oz wants the fold:
   not conflict with `:music.*` (different prefix, different actor).
 - eventual fold: bownser `/np` → same format as `:music.np`
   (position + link), and optionally `/music <sub>` in hardchats
-  translating to the same command api — but control from bownser
-  must go through the command key (origin=`mcp`, card-gated), never
-  oz's token, or the approval gate is bypassed by design.
+  translating to the same command api — control from bownser needs
+  its own scoped credential decision (oz dec 17 2026 removed the
+  card for tcpbot :music only; the mcp command key stays
+  card-gated), never oz's token.
 - one source of truth for formatting: this doc's `:music.now` line.
   if the format changes, change both.
 
 ## owed / open
 
-- oz: install `LAPLAYA_COMMAND_KEY` into ec2 tcpbot `.env` (or
-  approve parent doing it from casu-mcp env) — control commands are
-  inert until then; read-only + lyrics work without it.
+- parent/oz: mint the tcpbot relay key, set `PLAYER_TCPBOT_KEY`
+  on the player api + `LAPLAYA_TCPBOT_KEY` in ec2 tcpbot `.env`,
+  deploy api, hot-reload plugin — control commands are inert
+  until then; read-only + lyrics work without it. (dec 17 2026
+  no-approval change; the old `LAPLAYA_COMMAND_KEY` copy on
+  tcpbot, if any, is no longer read by :music and can go.)
 - player layer: `cmd:playlist`, radio pls/mp3 endpoints.
 - oz eyeball: lyric line timing/lead, min-interval feel in
   #tcpdirect, acl-50 = oz-only-until-granted.

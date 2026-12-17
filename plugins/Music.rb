@@ -12,14 +12,19 @@ require 'uri'
 # Replaces NowPlaying (:np removed, oz dec 16 2026: np becomes
 # :music.now / :music.np). Read-only commands are public; anything
 # that moves playback or toggles lyrics is acl 50 (nickserv-identified
-# + acl row; today that is oz only) AND goes through the scoped
-# command key, which the player api tags origin=mcp so oz's desktop
-# daemon approval-cards it. Two gates, each covers the other's
-# failure mode — see docs/music.md auth model.
+# + acl row; today that is oz only). No approval card (oz dec 17
+# 2026 14:28 cst: "music requests no approval relay api same
+# daemon"): control goes through tcpbot's own relay credential,
+# which the player api tags origin=remote via=tcpbot +
+# requested_by=<nick>, so the desktop daemon executes it ungated
+# and the entry fields are the audit record. acl 50 is the gate;
+# a per-nick rate limit (20 control/min) bounds a borrowed nick.
+# See docs/music.md auth model.
 #
-# Key: LAPLAYA_COMMAND_KEY from ENV or tcpbot .env. Never logged.
-# Unset -> control commands reply named not-configured; read-only and
-# lyrics keep working.
+# Key: LAPLAYA_TCPBOT_KEY from ENV or tcpbot .env (same value as
+# the player api's PLAYER_TCPBOT_KEY; NOT the mcp command key,
+# never oz's token). Never logged. Unset -> control commands reply
+# named not-configured; read-only and lyrics keep working.
 class Music < PluginBase
   API_BASE = 'https://api.casuconsulto.click/player'
   TUNES_BASE = 'https://tunes.casuconsulto.click'
@@ -27,6 +32,10 @@ class Music < PluginBase
   PLS_URL = "#{API_BASE}/radio.pls"
   STREAM_URL = "#{API_BASE}/radio.mp3"
   CONTROL_ACL = 50
+  # per-nick control rate limit: with no approval card, this plus
+  # acl 50 is what bounds playback spam (oz dec 17 2026).
+  CONTROL_RATE_LIMIT = 20
+  CONTROL_RATE_WINDOW = 60.0
   LIBRARY_TTL = 600
   SEARCH_TTL = 600
   SEARCH_LIMIT = 25
@@ -41,6 +50,7 @@ class Music < PluginBase
   STATE[:lyrics_cache] ||= {}
   STATE[:library] ||= { at: 0.0, tracks: nil }
   STATE[:searches] ||= {}
+  STATE[:control_hits] ||= {}
 
   # :np is gone; drop its stale help entries so :help stops
   # advertising it after hot-reload (@@commands is process-global).
@@ -222,10 +232,48 @@ class Music < PluginBase
   end
 
   # Command payloads, exactly the player api arg shapes
-  # (api/player/_command.js). playlist is spec'd in docs/music.md,
-  # not live yet; the api 400s and we surface the named error.
-  def self.build_payload(cmd, args = {})
-    { 'cmd' => cmd }.merge(args)
+  # (api/player/_command.js). requested_by carries the caller's
+  # nick for the api's audit fields (via=tcpbot is minted api-side
+  # from the credential, never claimed here).
+  def self.build_payload(cmd, args = {}, requested_by: nil)
+    payload = { 'cmd' => cmd }.merge(args)
+    nick = requested_by.to_s.strip
+    payload['requested_by'] = nick unless nick.empty?
+    payload
+  end
+
+  # Per-nick control rate limit (sliding window). Records the hit
+  # and returns true when allowed; false = over limit, nothing
+  # recorded. Clock/store injectable for tests. Thread-safe via
+  # STATE mutex (cinch handlers + hot-reload share STATE).
+  def self.control_allowed?(nick, now: Time.now.to_f,
+                            store: STATE[:control_hits],
+                            limit: CONTROL_RATE_LIMIT,
+                            window: CONTROL_RATE_WINDOW)
+    key = nick.to_s.downcase
+    STATE[:mutex].synchronize do
+      hits = (store[key] ||= []).reject { |t| now - t >= window }
+      if hits.length >= limit
+        store[key] = hits
+        false
+      else
+        hits << now
+        store[key] = hits
+        true
+      end
+    end
+  end
+
+  # Audit line per successful mutation (nick, cmd, track) — the
+  # tcpbot-side half of the no-card audit trail. No key, ever.
+  # Single line: nick/title flattened and capped.
+  def self.audit_line(nick, cmd, args = {})
+    track = args['title'] || args['name'] || args['track_id'] ||
+            args['playlist_id']
+    line = "[Music] control nick=#{nick.to_s.gsub(/\s+/, '_')[0, 64]} " \
+           "cmd=#{cmd}"
+    line += " track=#{track.to_s.gsub(/[\r\n]+/, ' ')[0, 200]}" if track
+    line
   end
 
   def self.playlist_match(playlists, query)
@@ -405,14 +453,17 @@ class Music < PluginBase
     eff
   end
 
-  def self.command_key(env = ENV)
-    key = env['LAPLAYA_COMMAND_KEY'].to_s.strip
+  # tcpbot's own relay credential (api env PLAYER_TCPBOT_KEY).
+  # Deliberately not LAPLAYA_COMMAND_KEY: that key is the mcp
+  # surface and its entries get approval-carded.
+  def self.tcpbot_key(env = ENV,
+                      env_file: File.expand_path('../.env', __dir__))
+    key = env['LAPLAYA_TCPBOT_KEY'].to_s.strip
     return key unless key.empty?
-    env_file = File.expand_path('../.env', __dir__)
     if File.exist?(env_file)
       File.foreach(env_file) do |line|
         k, v = line.strip.split('=', 2)
-        if k == 'LAPLAYA_COMMAND_KEY' && v
+        if k == 'LAPLAYA_TCPBOT_KEY' && v
           return v.strip.gsub(/\A["']|["']\z/, '')
         end
       end
@@ -423,7 +474,7 @@ class Music < PluginBase
   end
 
   # Returns [:ok, detail] / [:unconfigured, nil] / [:error, message].
-  def self.send_command(payload, key: command_key)
+  def self.send_command(payload, key: tcpbot_key)
     return [:unconfigured, nil] if key.to_s.empty?
     uri = URI("#{API_BASE}/command")
     http = Net::HTTP.new(uri.host, uri.port)
@@ -444,7 +495,7 @@ class Music < PluginBase
     return [:ok, body] if res.is_a?(Net::HTTPSuccess) && body['ok'] != false
     err = body['error'].to_s
     err = "http #{res.code}" if err.empty?
-    err = 'command key rejected (401)' if res.code.to_i == 401
+    err = 'tcpbot key rejected (401)' if res.code.to_i == 401
     [:error, err]
   rescue StandardError => e
     [:error, e.class.to_s]
@@ -610,12 +661,15 @@ class Music < PluginBase
       return m.reply("♪ music: '#{arg}' matches #{matches.length}: #{names} — be specific")
     end
     pl = matches.first
+    return m.reply(rate_limited_msg) unless self.class.control_allowed?(m.user.nick)
+    args = { 'playlist_id' => pl['id'].to_s, 'name' => pl['name'].to_s }
     status, detail = self.class.send_command(
-      self.class.build_payload('playlist', 'playlist_id' => pl['id'].to_s, 'name' => pl['name'].to_s)
+      self.class.build_payload('playlist', args, requested_by: m.user.nick)
     )
     case status
     when :ok
-      m.reply("♪ playlist sent: #{pl['name']} (oz approval card may gate it)")
+      puts self.class.audit_line(m.user.nick, 'playlist', args)
+      m.reply("♪ playlist sent: #{pl['name']}")
     when :unconfigured
       m.reply(unconfigured_msg)
     else
@@ -680,14 +734,22 @@ class Music < PluginBase
   private
 
   def unconfigured_msg
-    '♪ music: control not configured (LAPLAYA_COMMAND_KEY unset on tcpbot)'
+    '♪ music: control not configured (LAPLAYA_TCPBOT_KEY unset on tcpbot)'
+  end
+
+  def rate_limited_msg
+    "♪ music: rate limited (#{CONTROL_RATE_LIMIT} control/min per nick) — slow down"
   end
 
   def control(m, cmd, label = cmd, args = {})
-    status, detail = self.class.send_command(self.class.build_payload(cmd, args))
+    return m.reply(rate_limited_msg) unless self.class.control_allowed?(m.user.nick)
+    status, detail = self.class.send_command(
+      self.class.build_payload(cmd, args, requested_by: m.user.nick)
+    )
     case status
     when :ok
-      m.reply("♪ #{label} sent (oz approval card may gate it)")
+      puts self.class.audit_line(m.user.nick, cmd, args)
+      m.reply("♪ #{label} sent")
     when :unconfigured
       m.reply(unconfigured_msg)
     else
@@ -707,7 +769,7 @@ class Music < PluginBase
 
   def queue_track(m, arg, nxt)
     with_track(m, arg) do |track|
-      label = nxt ? "queue next: #{self.class.format_track(track)}" : "queued: #{self.class.format_track(track)}"
+      label = nxt ? "queue next: #{self.class.format_track(track)}" : "queue: #{self.class.format_track(track)}"
       args = { 'track_id' => track['id'].to_s, 'title' => track['title'].to_s }
       args['next'] = true if nxt
       control(m, 'queue', label, args)
