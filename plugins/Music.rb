@@ -738,7 +738,7 @@ class Music < PluginBase
         nil
       end
       if url
-        m.reply("♪ #{parts.first(5).join(' | ')} | +#{parts.length - 5} more: #{url} (:music.play <n> or <id>)"[0, 450])
+        m.reply("♪ #{parts.first(3).join(' | ')} | +#{parts.length - 3} more: #{url} (:music.play <n> or <id>)"[0, 400])
         return
       end
     end
