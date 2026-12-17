@@ -133,7 +133,10 @@ class ImgAnsi < PluginBase
       when 'nodither', 'no-dither' then opts[:dither] = false
       when 'truecolor', 'ansi24' then opts[:palette] = :truecolor
       when 'irc99', '99' then opts[:palette] = :irc99
-      when 'width' then opts[:width] = take.call.to_i.clamp(16, 100)
+      when 'width'
+        w = take.call.to_i
+        return { error: 'width: positive integer' } unless w.positive?
+        opts[:width] = w # no clamp (oz dec 16 2026 22:01 cst: "remove width clamp too")
       when 'height', 'rows' then opts[:height] = take.call.to_i.clamp(1, 50)
       when 'render'
         case take.call
@@ -167,7 +170,10 @@ class ImgAnsi < PluginBase
         v = take.call
         return { error: 'colorspace: hsl|hsv|hsluv|lch' } unless %w[hsl hsv hsluv lch].include?(v)
         # accepted for parity; saturation/hue operate in hsv
-      when /\A\d+\z/ then opts[:width] = key.to_i.clamp(16, 100)
+      when /\A\d+\z/
+        w = key.to_i
+        return { error: 'width: positive integer' } unless w.positive?
+        opts[:width] = w # no clamp, see above
       else return { error: "unknown option #{parts[i]}" }
       end
       i += 1

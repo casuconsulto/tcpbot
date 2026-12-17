@@ -26,8 +26,7 @@ this is a fresh design reviving the intent.
   imgansi/ansi.img were the only outliers. no `.ascii` command exists in
   tcpbot (sad.ascii is another bot), so nothing else to alias.
 - anyone may run it; cooldown 30s per nick, one render at a time bot-wide [prov: c]
-- width default 56, clamp 16..100, honored exactly; height cap 36 lines (vertical center-crop
-  past that, never distort) [prov: c for defaults/clamps/cap; a for width honored — see 21:44/21:55 below; scope of 21:55 "remove the cap" vs clamp <=100 unreconciled in this doc]
+- width default 56, no clamp, honored exactly (oz dec 16 2026 22:01 cst "remove width clamp too" [prov: a]); positive integer only. height cap remains: default 36, clamp 1..50 (vertical center-crop past that, never distort) [prov: c for default/height cap; a for width honored/no clamp]
 - errors are one short line: `art.img: <reason>`
 
 ## fetch safety (ssrf) [prov: c]
@@ -76,7 +75,7 @@ width 100 rendered 25 cells (measured in #tcpdirect archive, 36 lines x
 25 cells, max 226 bytes). that cap assumed the classic 512-byte irc
 limit, but ircd.chat delivers long lines — sad's pyylmeaux width-100
 renders measured 100 cells at 667-919 bytes/line in the same archive.
-downsample removed; width clamp (<=100) is the size limit. cinch
+downsample removed; width clamp also removed dec 16 2026 22:01 cst (oz "remove width clamp too" [prov: a]) — no width limit remains; height clamp 1..50, cooldown, one-render-at-a-time, and fetch caps remain [prov: c]. cinch
 Target#send splits at 512, so the plugin sends raw PRIVMSG via
 bot.irc with the same group pacing.
 
@@ -109,7 +108,7 @@ grayscale-tolerance 0`. upstream img2irc options checked against that.
 
 | sad / img2irc | :art.img |
 |---|---|
-| width N (100 used) | width N / bare N, clamp 16..100 (was 72) |
+| width N (100 used) | width N / bare N, no clamp (oz dec 16 22:01 cst "remove width clamp too" [prov: a]) |
 | height/rows | height N, clamp 1..50, default 36 |
 | render irc (99 colours) | render irc -> irc99 palette; default stays mirc16 (hardchats renders >15 as default — deliberate divergence) [prov: c] |
 | render ansi (256) | render ansi -> irc99 codes (256 ansi escapes not irc-safe) |

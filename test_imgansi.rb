@@ -178,6 +178,10 @@ check('balanced dither renders', lines.length == 12 && lines.all? { |l| strip_co
 
 check('parse: render-mode in plugin', plugin_src.include?("'render-mode'"))
 check('parse: grayscale-tolerance in plugin', plugin_src.include?("'grayscale-tolerance'"))
-check('parse: width clamp 100', plugin_src.include?('clamp(16, 100)'))
+check('parse: no width clamp', !plugin_src.include?('clamp(16, 100)'))
+# width 120 honored (oz dec 16 2026 22:01 cst "remove width clamp too")
+wide120 = grid(120, 72) { |x, y| [(x * 53 + y * 29) % 256, (x * 97) % 256, (y * 61) % 256] }
+lines = ImgAnsiCore.render(wide120, mode: :blocks, palette: :irc99)
+check("width120: 120 cells/line", lines.all? { |l| strip_codes(l).length == 120 })
 puts $failures.zero? ? 'all imgansi tests passed' : "#{$failures} failures"
 exit($failures.zero? ? 0 : 1)
