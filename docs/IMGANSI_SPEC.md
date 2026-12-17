@@ -24,7 +24,7 @@ this is a fresh design reviving the intent.
   imgansi/ansi.img were the only outliers. no `.ascii` command exists in
   tcpbot (sad.ascii is another bot), so nothing else to alias.
 - anyone may run it; cooldown 30s per nick, one render at a time bot-wide
-- width default 56, clamp 16..72; height cap 36 lines (vertical center-crop
+- width default 56, clamp 16..100, honored exactly; height cap 36 lines (vertical center-crop
   past that, never distort)
 - errors are one short line: `art.img: <reason>`
 
@@ -64,9 +64,19 @@ modes: `blocks` = always `▀`; `ascii` = always glyph ramp (fg color,
 no bg). dithering: floyd-steinberg on luminance before glyph selection,
 default on in ascii mode, off in hybrid/blocks; `dither`/`nodither` override.
 
-run-length encoding: color codes emitted only on change. line byte cap
-440 (irc 512 limit minus prefix): renderer downsamples the grid and
-re-renders until every line fits.
+run-length encoding: color codes emitted only on change, no zero-padding,
+fg-only code when bg unchanged.
+
+width means width (fix dec 16 2026 21:44 cst, oz "so the issue was
+width 100"; malcom "does it just ignore the arguments"): the original
+440-byte line cap downsampled the grid by halving until lines fit, so
+width 100 rendered 25 cells (measured in #tcpdirect archive, 36 lines x
+25 cells, max 226 bytes). that cap assumed the classic 512-byte irc
+limit, but ircd.chat delivers long lines — sad's pyylmeaux width-100
+renders measured 100 cells at 667-919 bytes/line in the same archive.
+downsample removed; width clamp (<=100) is the size limit. cinch
+Target#send splits at 512, so the plugin sends raw PRIVMSG via
+bot.irc with the same group pacing.
 
 output paced via existing `send_throttled_lines`; no pastebin. burst will
 collapse to one art block in hardchats (desired); raw clients see colors.
@@ -115,4 +125,12 @@ grayscale-tolerance 0`. upstream img2irc options checked against that.
 | ascii glyphs | ours extra: hybrid/ascii modes (img2irc is blocks/braille) |
 | — | ours extra: ssrf-guarded fetch, cooldown, byte-cap downsample |
 
-adjustment scales are approximations of img2irc's, not bit-identical.
+adjustment scales are img2irc/photon-rs exact as of dec 16 2026 fix
+(checked against waveplate/img2irc source + photon-rs): brightness/
+saturation = hsl lighten/darken/saturate/desaturate by |v|/100;
+contrast = photon factor 259(c+255)/(255(259-c)); gamma = exponent
+1/(1-gamma/255) (gamma 40 darkens midtones slightly — our original
+inverted exponent brightened and blew highlights white at contrast 40
+gamma 40: near-white pixels 9.4% -> 2.7% on the mNhta.jpg test image);
+hue = hsl rotate; pipeline order brightness -> saturation -> contrast
+-> hue -> gamma -> normalize -> sharpen -> grayscale.

@@ -34,7 +34,12 @@ module ImgAnsiCore
   ].map { |h| [h[0,2].to_i(16), h[2,2].to_i(16), h[4,2].to_i(16)] }).freeze
 
   RAMP = ' .:-=+*#%@'
-  MAX_LINE_BYTES = 440
+  # no byte-cap downsample: width means width (oz dec 16 2026, malcom
+  # "does it just ignore the arguments" — width 100 rendered 25 cells).
+  # ircd.chat delivers >512-byte lines (sad's pyylmeaux width-100 lines
+  # measured 667-919 bytes in #tcpdirect archive, dec 16 2026); the
+  # width clamp (<=100) is the size limit. cinch Target#send would split
+  # at 512, so the plugin sends raw PRIVMSG via bot.irc.
   FLAT_DIST = 42.0      # top/bottom color distance below this = flat
   EDGE_DIST = 90.0      # above this = sharp horizontal edge
   GRAD_DIST = 55.0      # neighbor gradient above this = detail
@@ -62,12 +67,52 @@ module ImgAnsiCore
     cands.min_by { |c, _i| color_dist(rgb, c) }[1]
   end
 
-  # image adjustments, img2irc-style percent-ish values (0 = no change):
-  # brightness/contrast/saturation +-100, gamma +-100 (positive brightens
-  # midtones), hue degrees, sharpen flag, grayscale flag, normalize flag.
+  # image adjustments, img2irc/photon-rs scales exactly (dec 16 2026 fix:
+  # our gamma exponent was inverted vs img2irc and blew highlights white
+  # at contrast 40 gamma 40). pipeline order matches img2irc default:
+  # brightness -> saturation -> contrast -> hue -> gamma -> normalize ->
+  # sharpen -> grayscale.
+  #   brightness/saturation: hsl lighten/darken, saturate/desaturate by
+  #     |v|/100 (photon colour_spaces hsl, palette Shade/Saturate)
+  #   contrast: photon adjust_contrast factor 259(c+255)/(255(259-c)),
+  #     c in -255..255 (40 -> 1.368)
+  #   gamma: img2irc g = 1 - gamma/255, photon exponent 1/g
+  #     (gamma 40 -> exp 1.186, darkens midtones slightly; gamma 0..255)
+  #   hue: hsl rotate degrees
   def adjust_grid(grid, brightness: 0, contrast: 0, gamma: 0, saturation: 0,
                   hue: 0, sharpen: false, grayscale: false, normalize: false)
     g = grid.map { |row| row.map { |px| px.map(&:to_f) } }
+    unless brightness.zero? && saturation.zero?
+      g = g.map do |row|
+        row.map do |px|
+          h, s, l = rgb_to_hsl(px)
+          amt = brightness.abs / 100.0
+          l = brightness.positive? ? l + ((1.0 - l) * amt) : l * (1.0 - amt)
+          amt = saturation.abs / 100.0
+          s = saturation.positive? ? s + ((1.0 - s) * amt) : s * (1.0 - amt)
+          hsl_to_rgb(h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0))
+        end
+      end
+    end
+    unless contrast.zero?
+      c = contrast.clamp(-255.0, 255.0)
+      factor = (259.0 * (c + 255.0)) / (255.0 * (259.0 - c))
+      g = g.map { |row| row.map { |px| px.map { |v| (factor * (v - 128.0)) + 128.0 } } }
+    end
+    unless hue.zero?
+      g = g.map do |row|
+        row.map do |px|
+          h, s, l = rgb_to_hsl(px)
+          hsl_to_rgb((h + hue) % 360.0, s, l)
+        end
+      end
+    end
+    unless gamma.zero?
+      exp = 1.0 / (1.0 - (gamma.clamp(-254.0, 254.0) / 255.0))
+      g = g.map do |row|
+        row.map { |px| px.map { |v| 255.0 * ((v.clamp(0, 255) / 255.0)**exp) } }
+      end
+    end
     if normalize
       lums = g.flatten(1).map { |px| luminance(px) }
       lo, hi = lums.minmax
@@ -75,44 +120,36 @@ module ImgAnsiCore
         g = g.map { |row| row.map { |px| px.map { |v| (v - lo) * 255.0 / (hi - lo) } } }
       end
     end
-    exp = gamma.zero? ? 1.0 : 1.0 / (1.0 + gamma / 100.0)
-    g = g.map do |row|
-      row.map do |r, gr, b|
-        px = [r, gr, b].map { |v| 255.0 * ((v.clamp(0, 255) / 255.0)**exp) } unless gamma.zero?
-        px ||= [r, gr, b]
-        px = px.map { |v| ((v - 128.0) * (1.0 + contrast / 100.0)) + 128.0 } unless contrast.zero?
-        px = px.map { |v| v + brightness * 2.55 } unless brightness.zero?
-        unless saturation.zero? && hue.zero?
-          px = adjust_hsv(px, saturation, hue)
-        end
-        px = [luminance(px)] * 3 if grayscale
-        px.map { |v| v.round.clamp(0, 255) }
-      end
-    end
+    g = g.map { |row| row.map { |px| px.map { |v| v.round.clamp(0, 255) } } }
     g = sharpen_grid(g) if sharpen
+    g = g.map { |row| row.map { |px| [luminance(px).round] * 3 } } if grayscale
     g
   end
 
-  def adjust_hsv(rgb, saturation_pct, hue_deg)
+  def rgb_to_hsl(rgb)
     r, g, b = rgb.map { |v| v.clamp(0, 255) / 255.0 }
     max, min = [r, g, b].max, [r, g, b].min
     d = max - min
-    h = if d.zero? then 0.0
-        elsif max == r then 60.0 * (((g - b) / d) % 6)
+    l = (max + min) / 2.0
+    return [0.0, 0.0, l] if d.zero?
+
+    s = l > 0.5 ? d / (2.0 - max - min) : d / (max + min)
+    h = if max == r then 60.0 * (((g - b) / d) % 6)
         elsif max == g then 60.0 * (((b - r) / d) + 2)
         else 60.0 * (((r - g) / d) + 4)
         end
-    s = max.zero? ? 0.0 : d / max
-    h = (h + hue_deg) % 360.0
-    s = (s * (1.0 + saturation_pct / 100.0)).clamp(0.0, 1.0)
-    c = max * s
+    [h, s, l]
+  end
+
+  def hsl_to_rgb(h, s, l)
+    c = (1.0 - ((2.0 * l) - 1.0).abs) * s
     x = c * (1.0 - (((h / 60.0) % 2) - 1).abs)
-    m = max - c
-    rgb2 = case (h / 60.0).floor % 6
-           when 0 then [c, x, 0] when 1 then [x, c, 0] when 2 then [0, c, x]
-           when 3 then [0, x, c] when 4 then [x, 0, c] else [c, 0, x]
-           end
-    rgb2.map { |v| (v + m) * 255.0 }
+    m = l - (c / 2.0)
+    rgb = case (h / 60.0).floor % 6
+          when 0 then [c, x, 0] when 1 then [x, c, 0] when 2 then [0, c, x]
+          when 3 then [0, x, c] when 4 then [x, 0, c] else [c, 0, x]
+          end
+    rgb.map { |v| (v + m) * 255.0 }
   end
 
   def sharpen_grid(grid)
@@ -145,19 +182,7 @@ module ImgAnsiCore
     dither = (mode == :ascii) if dither.nil?
     opts = { palette: palette, nograyscale: nograyscale,
              grayscale_tolerance: grayscale_tolerance }
-    lines = render_grid(grid, mode, dither, opts)
-    g = grid
-    while lines.any? { |l| l.bytesize > MAX_LINE_BYTES } && g[0].length > 16
-      g = downsample_x(g)
-      lines = render_grid(g, mode, dither, opts)
-    end
-    lines
-  end
-
-  def downsample_x(grid)
-    grid.map do |row|
-      row.each_slice(2).map { |pair| pair.length == 2 ? avg(pair[0], pair[1]) : pair[0] }
-    end
+    render_grid(grid, mode, dither, opts)
   end
 
   def render_grid(grid, mode, dither, opts)
@@ -305,10 +330,16 @@ module ImgAnsiCore
     cells.each do |char, fg, bg|
       fg_key = pick.call(fg)
       bg_key = bg.nil? ? nil : pick.call(bg)
-      if fg_key != cur_fg || bg_key != cur_bg
+      if bg_key != cur_bg
+        # bg changed (incl. to/from none): full fg,bg code; 99 = default
+        # bg (hardchats treats >15 as default, mirc convention agrees)
         out << color_code(fg_key, bg_key, truecolor)
         cur_fg = fg_key
         cur_bg = bg_key
+      elsif fg_key != cur_fg
+        # fg-only change: bg persists, emit fg alone (img2irc does same)
+        out << (truecolor ? format("\x04%02X%02X%02X", *fg_key) : "\x03#{fg_key}")
+        cur_fg = fg_key
       end
       out << char
     end
@@ -316,17 +347,14 @@ module ImgAnsiCore
     out
   end
 
+  # no zero-padding: \x034,12 not \x0304,12 (bytes matter at width 100)
   def color_code(fg, bg, truecolor)
     if truecolor
-      code = format("\x04%02X%02X%02X", fg[0], fg[1], fg[2])
-      code += format(",%02X%02X%02X", bg[0], bg[1], bg[2]) if bg
-      code
-    elsif bg
-      format("\x03%02d,%02d", fg, bg)
+      return "\x0F" + format("\x04%02X%02X%02X", fg[0], fg[1], fg[2]) if bg.nil?
+
+      format("\x04%02X%02X%02X,%02X%02X%02X", fg[0], fg[1], fg[2], bg[0], bg[1], bg[2])
     else
-      # fg only; trailing comma+99 clears bg in mirc convention, but
-      # hardchats treats >15 as default which is exactly the intent
-      format("\x03%02d,99", fg)
+      "\x03#{fg},#{bg || 99}"
     end
   end
 

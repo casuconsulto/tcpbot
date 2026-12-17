@@ -72,12 +72,27 @@ class ImgAnsi < PluginBase
         if lines.empty?
           m.reply "#{m.user.nick}: art.img: nothing rendered"
         else
-          send_throttled_lines(m, lines, 'art.img')
+          send_art_lines(m, lines)
         end
       rescue ImgAnsiCore::FetchError => e
         m.reply "#{m.user.nick}: art.img: #{e.message}"
       ensure
         @render_lock.synchronize { @rendering = false }
+      end
+    end
+  end
+
+  # raw PRIVMSG per line: cinch Target#send (m.reply) splits at the
+  # 512-byte irc limit, which would break width-100 art lines in half;
+  # ircd.chat delivers long lines (sad's bot sends 667-919 byte lines).
+  # pacing mirrors send_throttled_lines defaults (groups of 4).
+  def send_art_lines(m, lines)
+    target = m.channel ? m.channel.name : m.user.nick
+    lines.each_slice(4).with_index do |slice, group_idx|
+      sleep 1.2 if group_idx.positive?
+      slice.each_with_index do |line, line_idx|
+        sleep 0.35 if line_idx.positive?
+        m.bot.irc.send("PRIVMSG #{target} :#{line}")
       end
     end
   end
@@ -136,9 +151,9 @@ class ImgAnsi < PluginBase
         when 'braille' then opts[:mode] = :braille
         else return { error: 'render-mode: dither|blocks|ascii|hybrid|braille' }
         end
-      when 'contrast' then opts[:adjust][:contrast] = take.call.to_f.clamp(-100, 200)
-      when 'gamma' then opts[:adjust][:gamma] = take.call.to_f.clamp(-100, 200)
-      when 'saturation' then opts[:adjust][:saturation] = take.call.to_f.clamp(-100, 200)
+      when 'contrast' then opts[:adjust][:contrast] = take.call.to_f.clamp(-255, 255)
+      when 'gamma' then opts[:adjust][:gamma] = take.call.to_f.clamp(-254, 254)
+      when 'saturation' then opts[:adjust][:saturation] = take.call.to_f.clamp(-100, 100)
       when 'brightness' then opts[:adjust][:brightness] = take.call.to_f.clamp(-100, 100)
       when 'hue' then opts[:adjust][:hue] = take.call.to_f % 360
       when 'sharpen', '+sharpen' then opts[:adjust][:sharpen] = true

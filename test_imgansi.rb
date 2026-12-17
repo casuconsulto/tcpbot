@@ -34,7 +34,7 @@ chars = lines.map { |l| strip_codes(l) }.join.chars
 blocks = chars.count { |c| c == '█' || c == '▀' }
 check('flat: 12 lines', lines.length == 12)
 check("flat: blocks dominate (#{blocks}/#{chars.length})", blocks > chars.length * 0.9)
-check('flat: red code present', lines.join.include?("\x0304"))
+check('flat: red code present', lines.join.match?(/\x034(,|\D)/))
 check('flat: reset at line end', lines.all? { |l| l.end_with?("\x0F") })
 
 # detailed image -> glyphs dominate (noise-ish gradient)
@@ -68,10 +68,17 @@ check('dither: output differs', d != nd)
 lines = ImgAnsiCore.render(flat, truecolor: true)
 check('truecolor: hex codes', lines.join.match?(/\x04[0-9A-F]{6}/))
 
-# byte cap: wide noisy grid lines fit irc limit
-wide = grid(72, 24) { |x, y| [(x * 53 + y * 29) % 256, (x * 97) % 256, (y * 61) % 256] }
-lines = ImgAnsiCore.render(wide, mode: :blocks)
-check("byte cap: max #{lines.map(&:bytesize).max} <= 440", lines.all? { |l| l.bytesize <= 440 })
+# width means width (oz dec 16 2026): no byte-cap downsample.
+# width 100 blocks/irc99/noisy = 100 cells every line, bytes may exceed
+# 512 (ircd.chat delivers long lines; plugin sends raw PRIVMSG).
+wide = grid(100, 72) { |x, y| [(x * 53 + y * 29) % 256, (x * 97) % 256, (y * 61) % 256] }
+lines = ImgAnsiCore.render(wide, mode: :blocks, palette: :irc99, dither: :balanced)
+check("width100: 36 lines", lines.length == 36)
+check("width100: 100 cells/line", lines.all? { |l| strip_codes(l).length == 100 })
+check("width100: minimal encoding max #{lines.map(&:bytesize).max}b", lines.map(&:bytesize).max < 1000)
+wide56 = grid(56, 24) { |x, y| [(x * 53 + y * 29) % 256, (x * 97) % 256, (y * 61) % 256] }
+lines = ImgAnsiCore.render(wide56)
+check("width56: 56 cells/line", lines.all? { |l| strip_codes(l).length == 56 })
 
 # ssrf classification
 check('ssrf loopback', !ImgAnsiCore.public_ip?('127.0.0.1'))
@@ -136,7 +143,7 @@ check('usage names art.img', plugin_src.include?('usage: :art.img <url>'))
 # irc99 palette
 check('palette99 size', ImgAnsiCore::PALETTE99.length == 99)
 lines = ImgAnsiCore.render(flat, palette: :irc99)
-check('irc99: extended code used', lines.join.match?(/\x03(1[6-9]|[2-9]\d)/) || lines.join.include?("\x0304"))
+check('irc99: extended code used', lines.join.match?(/\x03(1[6-9]|[2-9]\d)/))
 check('irc99 nearest exact', ImgAnsiCore.nearest_palette([0x47,0,0], palette: ImgAnsiCore::PALETTE99) == 16)
 # nograyscale / grayscale-tolerance
 check('nograyscale avoids gray', ![0,1,14,15].include?(ImgAnsiCore.nearest_palette([150,115,115], nograyscale: true)))
@@ -146,8 +153,14 @@ g1 = ImgAnsiCore.adjust_grid([[[100,100,100]]], brightness: 10)
 check('brightness up', g1[0][0][0] > 100)
 g2 = ImgAnsiCore.adjust_grid([[[200,200,200]]], contrast: 40)
 check('contrast stretches', g2[0][0][0] > 200)
+# img2irc gamma scale: gamma 40 -> photon exp 1/(1-40/255)=1.186,
+# darkens midtones slightly (old inverted exponent blew highlights)
 g3 = ImgAnsiCore.adjust_grid([[[64,64,64]]], gamma: 40)
-check('gamma brightens midtone', g3[0][0][0] > 64)
+check("gamma40 darkens midtone img2irc-style (#{g3[0][0][0]})", g3[0][0][0] < 64 && g3[0][0][0] > 40)
+g3b = ImgAnsiCore.adjust_grid([[[210,185,175]]], contrast: 40, gamma: 40, saturation: 10)
+check("contrast40+gamma40+saturation10 no white blowout (#{g3b[0][0].inspect})", g3b[0][0].max < 255)
+g3c = ImgAnsiCore.adjust_grid([[[200,200,200]]], contrast: 40)
+check("contrast40 photon factor (#{g3c[0][0][0]})", (g3c[0][0][0] - 227).abs <= 2)
 g4 = ImgAnsiCore.adjust_grid([[[200,100,100]]], saturation: 50)
 check('saturation spreads', (g4[0][0].max - g4[0][0].min) > 100)
 g5 = ImgAnsiCore.adjust_grid([[[200,100,50]]], grayscale: true)
@@ -161,7 +174,7 @@ lines = ImgAnsiCore.render(flat, mode: :braille)
 check('braille chars', strip_codes(lines[0]).chars.all? { |c| (0x2800..0x28FF).cover?(c.ord) })
 # balanced color dither differs / valid
 lines = ImgAnsiCore.render(grad, mode: :blocks, dither: :balanced, palette: :irc99)
-check('balanced dither renders', lines.length == 12 && lines.all? { |l| l.bytesize <= 440 })
+check('balanced dither renders', lines.length == 12 && lines.all? { |l| strip_codes(l).length == 40 })
 
 check('parse: render-mode in plugin', plugin_src.include?("'render-mode'"))
 check('parse: grayscale-tolerance in plugin', plugin_src.include?("'grayscale-tolerance'"))
