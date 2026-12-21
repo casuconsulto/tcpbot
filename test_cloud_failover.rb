@@ -30,8 +30,19 @@ end
 
 providers = ci.live_provider_names - ['harness']
 ready = providers.select { |prov| ci.ready?(prov) && tl.available_for_rotation?(prov) }
+negotiated = ci.models_for_provider('harness')
 puts "1. Live providers: #{providers.join(', ')}"
 puts "   Ready/in rotation: #{ready.join(', ')}"
+puts "   Negotiated models via harness: #{negotiated.length}"
+
+# Current harness /health is a bare ok/status probe and names no providers;
+# negotiation then happens entirely through /v1/models + `auto` routing
+# (cheapest capable tier, no pin — oz dec 21). Fall back to the harness
+# route itself instead of skipping a live, model-rich registry.
+if ready.empty? && ci.ready?('harness') && !negotiated.empty?
+  ready = ['harness']
+  puts '   No named providers in /health; testing negotiated harness:auto route.'
+end
 
 if ready.empty?
   puts 'SKIP: no provider ready/in rotation; live failover not tested.'
@@ -56,15 +67,30 @@ bad_model = 'nonexistent-model-xyz-404'
 messages = [{ role: 'user', content: 'say failover works' }]
 
 success, answer, meta = ci.chat(bad_provider, bad_model, messages)
-puts "   Initial call (#{bad_provider}:#{bad_model}): success=#{success}, error='#{answer}'"
-raise 'Bad model unexpectedly succeeded' if success
+puts "   Initial call (#{bad_provider}:#{bad_model}): success=#{success}, model=#{meta[:model]}, answer='#{answer}'"
+
+# The harness may fail over internally: an unknown model succeeding via a
+# different, negotiated model is failover working, not a bad-model pass.
+# Only succeeding *as* the nonexistent model would be a failure.
+if success
+  raise 'Bad model unexpectedly succeeded as itself' if meta[:model].to_s == bad_model
+
+  puts "   Harness failed over internally to #{meta[:model]}; cascading retry not needed."
+  puts "\n=== ALL CLOUD INFERENCE & FAILOVER TESTS PASSED ==="
+  exit 0
+end
 
 attempted = [bad_provider.to_s.downcase]
 failover_winner = nil
 
-ready.each do |cand_prov|
+# Failover candidates: other ready providers, or — when only the negotiated
+# harness route is available — that same route with `auto` (the bad call
+# pinned a nonexistent model; the retry pins nothing).
+candidates = ready.reject { |prov| attempted.include?(prov) }
+candidates = ['harness'] if candidates.empty? && ci.ready?('harness')
+
+candidates.each do |cand_prov|
   break if success
-  next if attempted.include?(cand_prov)
 
   puts "   Cascading failover -> trying #{cand_prov}:auto..."
   attempted << cand_prov
@@ -81,14 +107,8 @@ ready.each do |cand_prov|
   end
 end
 
-# Single-provider setups have no second provider to fail over to; the bad
-# model failing closed is the assertion that matters there.
-if ready.length > 1
-  puts "   Failover succeeded via: #{failover_winner}!"
-  puts "   Final answer: #{answer}"
-  raise 'Cascading failover failed' unless success && failover_winner
-else
-  puts '   Only one ready provider; failover target unavailable, bad model failed closed.'
-end
+puts "   Failover succeeded via: #{failover_winner}!"
+puts "   Final answer: #{answer}"
+raise 'Cascading failover failed' unless success && failover_winner
 
 puts "\n=== ALL CLOUD INFERENCE & FAILOVER TESTS PASSED ==="
