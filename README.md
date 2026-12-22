@@ -63,9 +63,11 @@ bundle exec ruby verify.rb
 ./extendobot
 ```
 
-`setup_db.py` also does `remove <name>`; run it with no arguments
-for usage. servers marked autoconnect are joined at startup, one
-bot instance per server.
+`setup_db.py` also does `remove <name>` and `del-pass <name>`
+(clear a stored password); run it with no arguments for usage.
+there is no init step — the schema auto-creates on first use.
+servers marked autoconnect are joined at startup, one bot
+instance per server.
 
 ## documentation
 

@@ -118,32 +118,53 @@ CREATE INDEX IF NOT EXISTS idx_art_tags ON art(tags);
 
 ## 4. Administrative Database CLI Tool: `setup_db.py`
 
-Located in the project root, `setup_db.py` provides maintenance, initialization, password setting, and inspection capabilities without needing to launch the IRC bot.
+Located in the project root, `setup_db.py` configures IRC servers, autojoin channels, bot nicknames, passwords, and ACLs in `etc/extendobot.sqlite3` without needing to launch the IRC bot.
 
-### Common Commands
+There is no separate initialization step: the schema auto-creates (`CREATE TABLE IF NOT EXISTS`) on any `setup_db.py` command, and likewise when the bot itself opens the database. A fresh checkout only needs a server added (below) before first launch.
 
-#### 1. Set / Update NickServ Password
+### Commands
+
+#### 1. List Configuration (default)
 ```bash
-python setup_db.py set-pass ircd "YourSecretPassword"
+python3 setup_db.py
+# or explicitly:
+python3 setup_db.py list
 ```
-Stores the password securely in `extendobot:config` under key `pass` for the specified server name.
+Prints the configured servers, channels, config keys (password values masked), and ACL users, followed by usage text.
 
-#### 2. Initialize / Seed Core Tables
+#### 2. Add / Replace a Server
 ```bash
-python setup_db.py init
+python3 setup_db.py add <name> <host:port> <nick> [admin] [channels]
+# Example:
+python3 setup_db.py add libera irc.libera.chat:6697 mybot oz '#chat,#bots'
 ```
-Creates missing tables, applies indices, and sets default server configuration for `ircd.chat:6697` (#tcpdirect).
+- `<host:port>` — the port may be omitted, defaulting to `6667`; port `6697` enables SSL.
+- `<nick>` is stored as the server's `nick` config value.
+- `[admin]` (optional) is granted ACL level `100` on that server.
+- `[channels]` (optional) is a comma-separated autojoin list; a leading `#` is added to any channel missing one.
+- Re-running `add` with an existing `<name>` replaces that server's row and the values given.
 
-#### 3. Inspect Stored Server Configurations
+#### 3. Set / Update NickServ Password
 ```bash
-python setup_db.py list-servers
+python3 setup_db.py set-pass <name> [password]
+# Example (prompts for the password, keeping it out of shell history):
+python3 setup_db.py set-pass ircd
 ```
+Aliases: `pass`, `setpass`, `password`. Stores the password in the `config` table under key `pass` for the specified server (matched by server name or host prefix). If `[password]` is omitted, it is read via a hidden prompt.
 
-#### 4. Query Table Contents
+#### 4. Remove a Stored Password
 ```bash
-python setup_db.py dump <table_name>
-# Example: python setup_db.py dump acl
+python3 setup_db.py del-pass <name>
 ```
+Aliases: `clear-pass`, `rm-pass`. Deletes the `pass` config value for the specified server.
+
+#### 5. Remove a Server
+```bash
+python3 setup_db.py remove <name>
+```
+Alias: `rm`. Deletes the server along with its associated channels, config, and ACL entries.
+
+To inspect raw table contents beyond what `list` shows, query the database directly with the `sqlite3` CLI (see §5), e.g. `sqlite3 etc/extendobot.sqlite3 "SELECT * FROM acl;"`.
 
 ---
 
