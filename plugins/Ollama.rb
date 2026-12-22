@@ -1049,8 +1049,7 @@ class Ollama
       # endpoint tried (local-ollama is oz's laptop ollama over tailscale;
       # down is expected while tailscale is). A filter that merely matches
       # nothing is not "down".
-      entry = health.is_a?(Hash) ? (health['providers'] || []).find { |p| p['name'].to_s.downcase == prov } : nil
-      if entry && entry['protocol'].to_s.downcase == 'ollama' && health.dig('ollama', 'up') == false && !rxp
+      if prov.include?('ollama') && health.is_a?(Hash) && health.dig('ollama', 'up') == false && !rxp
         group[:down] = true
         group[:endpoint] = health.dig('ollama', 'base_url')
         group[:models] = []

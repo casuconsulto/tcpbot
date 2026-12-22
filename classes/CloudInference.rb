@@ -29,7 +29,7 @@ class CloudInference
       env_key: 'HARNESS_URL',
       default_model: 'auto',
       recommended_models: [],
-      docs: 'https://github.com/ozmos343/343-harness'
+      docs: 'https://github.com/casuconsulto/343-harness'
     }
   }.freeze
 
@@ -111,31 +111,36 @@ class CloudInference
     []
   end
 
-  def ready?(provider = 'harness')
-    h = cached_health
-    return false if h.nil?
-
-    prov = normalize_provider(provider)
-    return true if prov.nil? || prov == 'harness'
-
-    providers = h['providers']
-    if providers.is_a?(Array)
-      entry = providers.find { |p| p['name'].to_s.downcase == prov }
-      if entry
-        return !!entry['in_rotation'] && !!entry['configured']
-      end
+  # Provider IDs are the `owned_by` values on the live /v1/models list.
+  # /health is a bare ok/status probe and names no providers, so deriving
+  # the registry from it reported the harness not-ready while hundreds of
+  # negotiated models were live. Returns { owner_id => model_count } in
+  # first-seen order.
+  def model_owners
+    counts = {}
+    cached_list_models.each do |m|
+      owner = m['owned_by'].to_s.strip.downcase
+      next if owner.empty?
+      counts[owner] = (counts[owner] || 0) + 1
     end
-    true
+    counts
   end
 
-  # Returns the live list of provider IDs from 343-harness /health (same registry as :ai.providers),
-  # plus 'harness' for automatic routing.
+  def ready?(provider = 'harness')
+    return false if cached_health.nil?
+
+    prov = normalize_provider(provider)
+    return false if prov.nil?
+    return model_owners.values.sum.positive? if prov == 'harness'
+
+    model_owners.key?(prov)
+  end
+
+  # Returns the live list of provider IDs from 343-harness /v1/models
+  # owners (same registry as :ai.providers), plus 'harness' for
+  # automatic routing.
   def live_provider_names
-    h = cached_health
-    names = []
-    if h.is_a?(Hash) && h['providers'].is_a?(Array)
-      names = h['providers'].map { |p| p['name'].to_s.downcase }.reject(&:empty?).uniq
-    end
+    names = model_owners.keys
     names << 'harness' unless names.include?('harness')
     names
   end
@@ -150,14 +155,10 @@ class CloudInference
     names = live_provider_names
     return p if names.include?(p)
 
-    # Alias 'ollama' -> live ollama provider (e.g. 'local-ollama')
+    # Alias 'ollama' -> live ollama owner (e.g. 'local-ollama')
     if p == 'ollama'
-      h = cached_health
-      if h.is_a?(Hash) && h['providers'].is_a?(Array)
-        ollama_prov = h['providers'].find { |x| x['protocol'].to_s.downcase == 'ollama' }
-        return ollama_prov['name'].to_s.downcase if ollama_prov && ollama_prov['name']
-      end
-      return 'local-ollama' if names.include?('local-ollama')
+      match = names.find { |n| n.include?('ollama') }
+      return match if match
     end
 
     nil
@@ -166,7 +167,7 @@ class CloudInference
   # Returns the live provider metadata hash (from provider_statuses) for a given provider ID.
   def provider_info(prov)
     norm = normalize_provider(prov) || prov.to_s.strip.downcase
-    return { id: 'harness', name: "343-harness (#{harness_url})", ready: !cached_health.nil?, default_model: 'auto' } if norm == 'harness'
+    return { id: 'harness', name: "343-harness (#{harness_url})", ready: ready?('harness'), default_model: 'auto' } if norm == 'harness'
 
     provider_statuses.find { |st| st[:id].to_s.downcase == norm }
   end
@@ -184,13 +185,11 @@ class CloudInference
 
     matched = all_models.select { |m| m['owned_by'].to_s.downcase == norm }.map { |m| m['id'].to_s }.reject(&:empty?).uniq
 
-    # For local Ollama provider, also include live models reported in /health if /v1/models omitted any
+    # For a local Ollama owner, also include live models reported in
+    # /health if /v1/models omitted any.
     h = cached_health
-    if matched.empty? && h.is_a?(Hash)
-      p_entry = (h['providers'] || []).find { |p| p['name'].to_s.downcase == norm }
-      if p_entry && p_entry['protocol'].to_s.downcase == 'ollama'
-        matched = (h.dig('ollama', 'models') || []).map(&:to_s).reject(&:empty?).uniq
-      end
+    if matched.empty? && norm.include?('ollama') && h.is_a?(Hash)
+      matched = (h.dig('ollama', 'models') || []).map(&:to_s).reject(&:empty?).uniq
     end
 
     matched
@@ -282,17 +281,6 @@ class CloudInference
        h['ollama_first'] && h.dig('ollama', 'up')
       ollama_models = h.dig('ollama', 'models')
       return ollama_models.first if ollama_models.is_a?(Array) && !ollama_models.empty?
-    end
-
-    providers = h['providers']
-    if providers.is_a?(Array)
-      if !prov.empty? && prov != 'harness'
-        match = providers.find { |p| p['name'].to_s.downcase == prov }
-        return match['model_pin'] if match && match['model_pin'] && !match['model_pin'].to_s.empty?
-      else
-        active = providers.find { |p| p['in_rotation'] }
-        return active['model_pin'] if active && active['model_pin'] && !active['model_pin'].to_s.empty?
-      end
     end
 
     nil
@@ -412,29 +400,33 @@ class CloudInference
     {}
   end
 
+  # Provider registry derived from /v1/models owners: a provider is
+  # ready when the harness answers /health and negotiates at least one
+  # model under that owner. The 'harness' entry is automatic routing
+  # across every owner.
   def provider_statuses
-    h = health
-    unless h && h['providers'].is_a?(Array)
-      return [{
-        id: 'harness',
-        name: "343-harness (#{harness_url})",
-        ready: false,
-        masked_key: harness_token ? mask_key(harness_token) : '[NO TOKEN]',
+    owners = model_owners
+    total = owners.values.sum
+    harness_up = !cached_health.nil?
+    statuses = [{
+      id: 'harness',
+      name: "343-harness (#{harness_url}, #{total} models, #{owners.length} providers)",
+      ready: harness_up && total.positive?,
+      masked_key: harness_token ? mask_key(harness_token) : '[NO TOKEN]',
+      default_model: 'auto',
+      docs: 'https://github.com/casuconsulto/343-harness'
+    }]
+    owners.each do |owner, count|
+      statuses << {
+        id: owner,
+        name: "#{owner} (#{count} models)",
+        ready: harness_up && count.positive?,
+        masked_key: '[HARNESS]',
         default_model: 'auto',
-        docs: 'https://github.com/ozmos343/343-harness'
-      }]
-    end
-
-    h['providers'].map do |p|
-      {
-        id: p['name'].to_s,
-        name: "#{p['name']} (#{p['protocol']}, prio #{p['priority']})",
-        ready: !!p['in_rotation'],
-        masked_key: p['configured'] ? '[HARNESS]' : '[UNCONFIGURED]',
-        default_model: p['model_pin'] || 'auto',
         docs: harness_url
       }
     end
+    statuses
   end
 
   def mask_key(key)
