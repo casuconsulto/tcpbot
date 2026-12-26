@@ -72,17 +72,16 @@ instance per server.
 ## documentation
 
 the full technical documentation and developer guides live in
-[`docs/`](docs/README.md), where the bot explains itself at a
-length irc would never tolerate:
+[`docs/`](docs/README.md):
 
-- **[Documentation Index & Roadmap](docs/README.md)**
-- **[Plugin Developer Guide & LLM Primer](docs/PLUGIN_DEVELOPMENT.md)** — low-friction plugin creation using `PluginBase`, Cinch conventions, and copy-pasteable templates, for when you want a new trick without first wrestling the whole circus tent.
-- **[Architecture & Complete Plugin Inventory](docs/ARCHITECTURE_INVENTORY.md)** — the full reference of all 28 plugins, core libraries, and system invariants; the census, the anatomy chart, and the list of things that must not quietly become other things.
-- **[Database & Storage Architecture](docs/DATABASE_AND_STORAGE.md)** — the SQLite3 collections (`extendobot.sqlite3` & `art.sqlite3`), the query api, and `setup_db.py`; where the memories go when the channel scrolls away and pretends nothing happened.
-- **[AI & Ollama Subsystem Reference](docs/AI_AND_OLLAMA.md)** — local model integration, persona distillation, context compression, and lowercase typography.
-- **[Authentication & Security Architecture](docs/AUTH_AND_SECURITY.md)** — SASL, NickServ account validation, the ACL hierarchy, and execution sandboxing, because a bot that can do things needs to know exactly who told it to.
-- **[Flood Prevention & Throttling System](docs/FLOOD_AND_THROTTLING.md)** — dual-interval group rate limits and pastebin overflow, so enthusiasm arrives at a survivable rate.
-- **[Operations, Deployment & Hot-Reloading](docs/HOT_RELOAD_AND_OPERATIONS.md)** — production running, systemd, the live hot reloader, and `verify.rb`; how to keep the creature running and swap its parts without stopping its heart.
+- **[documentation index & roadmap](docs/README.md)**
+- **[plugin developer guide & llm primer](docs/PLUGIN_DEVELOPMENT.md)** — plugin creation using `PluginBase`, Cinch conventions, and copy-pasteable templates.
+- **[architecture & complete plugin inventory](docs/ARCHITECTURE_INVENTORY.md)** — all 28 plugins, core libraries, and system invariants.
+- **[database & storage architecture](docs/DATABASE_AND_STORAGE.md)** — the SQLite3 collections (`extendobot.sqlite3` & `art.sqlite3`), the query api, and `setup_db.py`.
+- **[ai & Ollama subsystem reference](docs/AI_AND_OLLAMA.md)** — local model integration, persona distillation, context compression, and lowercase typography.
+- **[authentication & security architecture](docs/AUTH_AND_SECURITY.md)** — SASL, NickServ account validation, the ACL hierarchy, and execution sandboxing.
+- **[flood prevention & throttling system](docs/FLOOD_AND_THROTTLING.md)** — dual-interval group rate limits and pastebin overflow.
+- **[operations, deployment & hot-reloading](docs/HOT_RELOAD_AND_OPERATIONS.md)** — production running, systemd, the live hot reloader, and `verify.rb`.
 
 ## structure
 
@@ -101,6 +100,4 @@ length irc would never tolerate:
 ## license
 
 this project is licensed under the **WTFPL** (Do What The Fuck You
-Want To Public License) — see the [LICENSE](LICENSE) file for
-details. the license, mercifully, is exactly as complicated as its
-name suggests.
+Want To Public License) — see the [LICENSE](LICENSE) file.
