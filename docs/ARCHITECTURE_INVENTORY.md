@@ -60,7 +60,7 @@ This document provides a comprehensive inventory and architectural reference of 
 | **`classes/Util.rb`** | `Util::BotFamily` | Multi-server manager. Spawns, monitors, and stops isolated bot instances across different IRC networks. |
 | **`classes/Util.rb`** | `Util::ThrottleManager` | In-memory and SQLite-backed flood throttle manager. Allows per-command, per-server configuration of output rates. |
 | **`classes/Util.rb`** | `Util::PluginHelper` | Manages global command registry (`@@commands`) and `send_throttled_lines`. |
-| **`classes/Util.rb`** | `Util::PasteMaker` | Uploads long output to paste services with automatic fallback (`dpaste.org` -> `ix.io` -> `sprunge.us`). |
+| **`classes/Util.rb`** | `Util::PasteMaker` | Uploads long output via the paste provider dispatch table (`classes/PasteProviders.rb`: casu/dpaste/ix adapters, config order `paste_providers`, default `dpaste,ix` until casu paste promotion). Fallback-served links are labeled `(via dpaste)` / `(via ix)`; casu-served links stay bare. |
 | **`classes/HotReloader.rb`** | `Util::HotReloader` | Debounced file watcher and hot-reloader. Syntax-checks modified files before reloading them live across active bots with zero downtime. |
 | **`classes/Hooks.rb`** | `Hooks::ACLHook`, `Hooks::AuthHook` | Enforces NickServ account identification before granting ACL privileges, preventing nickname spoofing. |
 | **`classes/Toilet.rb`** | `Toilet::Toilet` | Pure Ruby rendering engine for TOIlet and FIGlet text banners. Binary-safe UTF-8 font loading. |
@@ -157,8 +157,8 @@ Holds **56,443** indexed ASCII, ANSI, and text art files.
   - Personal and channel reminder management.
   - Commands: `:remind <text>`, `:remind.list`, `:remind.rm /<regex>/[g]`.
 - **`plugins/Pastebin.rb` (`Pastebin`):**
-  - Utility for generating pastes and reading paste content.
-  - Commands: `:pastebin <text>`.
+  - Uploads plugin source through the paste provider layer (language ruby).
+  - Commands: `:paste <plugname>`.
 - **`plugins/Regices.rb` (`Regices`):**
   - Interactive sed-style regex substitution across recent channel messages.
   - Syntax: `s/<search>/<replace>/[g]` and `m/<search>/`.

@@ -29,10 +29,11 @@ class CodeView
       response << "your access level is not high enough for this command."
     end
     path = "./plugins/#{modname}.rb"
-    if(File.exist?(path)) 
-      code = File.open(path) { |f| f.read }
-      response << paste(code,modname)
-    else 
+    if(File.exist?(path))
+      code = File.read(path)
+      link = paste(code, "#{modname} src", 'ruby')
+      response << (link || "paste upload failed")
+    else
       response << "#{modname} not found..."
     end
     m.reply response

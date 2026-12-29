@@ -82,4 +82,4 @@ For informational commands (such as `:art.list`, search queries, or `:ai` long r
   [0]:   3. cyberpunk_city.ans
   [0]: for the rest, pls refer to: https://dpaste.org/xyz
   ```
-- **Fallback Chain:** Automatically tries `dpaste.org` -> `ix.io` -> `sprunge.us`.
+- **Provider Dispatch:** `classes/PasteProviders.rb` walks the configured order (`paste_providers` config / `PASTE_PROVIDERS` env; default `dpaste,ix`, casu first at promotion), first success wins, 5s timeouts, https only, host-allowlisted urls. Fallback-served links say so: `for the rest, pls refer to: <url> (via dpaste)`.

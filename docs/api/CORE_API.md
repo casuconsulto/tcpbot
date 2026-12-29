@@ -235,7 +235,7 @@ Pastebin upload helper with multi-tier fallback.
 
 ### Methods
 - **`paste(post, title = nil, language = nil) -> String | nil`**:
-  Uploads `post` string to pastebin. Automatically tries `dpaste.org` -> `ix.io` -> `sprunge.us`. Returns the resulting URL or `nil` if all fail.
+  Uploads `post` string via the paste provider layer (`classes/PasteProviders.rb`): adapters casu/dpaste/ix walked in configured order (`paste_providers` config / `PASTE_PROVIDERS` env, default `dpaste,ix` until casu paste promotion; casu token env-only `CASU_PASTE_TOKEN`), 5s timeouts, https only, returned url host-allowlisted and crlf-stripped. Returns the labeled URL (casu bare, fallback `(via dpaste)` / `(via ix)`) or `nil` if all fail. Unknown provider in config raises `PasteProviders::ConfigError` — loud, never a silent fallthrough.
 
 ---
 

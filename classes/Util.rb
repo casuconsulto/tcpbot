@@ -10,6 +10,7 @@ require 'sqlite3'
 require_relative 'Hooks.rb'
 require_relative 'Meta.rb'
 require_relative 'HotReloader.rb'
+require_relative 'PasteProviders.rb'
 
 module Util
   # Row wrapper allowing indifferent access (:key or 'key')
@@ -287,11 +288,6 @@ module Util
 
   class Util
     attr_reader :db
-
-    def self.pb
-      @pb ||= Pastebinrb::Pastebin.new 'ce1ac130ad6810a535f893df0647b6c9' rescue nil
-      @pb
-    end
 
     def self.instance
       @@instance ||= new
@@ -834,38 +830,9 @@ module Util
     end
   end
 
-  module PasteMaker
-    def paste(post, title = nil, language = nil)
-      title ||= ""
-      content = title.empty? ? post : "#{title}\n\n#{post}"
-
-      # 1. Try dpaste.org (fast, reliable HTTPS)
-      begin
-        uri = URI.parse('https://dpaste.org/api/')
-        res = Net::HTTP.post_form(uri, 'content' => content, 'title' => title, 'expiry_days' => '7')
-        if res.is_a?(Net::HTTPSuccess)
-          url = res.body.strip.tr('"', '')
-          return url if url.start_with?("http")
-        end
-      rescue => e
-        puts "[PasteMaker] dpaste failed: #{e}"
-      end
-
-      # 2. Try ix.io fallback
-      begin
-        uri = URI.parse('http://ix.io')
-        res = Net::HTTP.post_form(uri, 'f:1' => content)
-        if res.is_a?(Net::HTTPSuccess)
-          url = res.body.strip
-          return url if url.start_with?("http")
-        end
-      rescue => e
-        puts "[PasteMaker] ix.io failed: #{e}"
-      end
-
-      nil
-    end
-  end
+  # Util::PasteMaker lives in classes/PasteProviders.rb
+  # (provider dispatch table; required at the top of this
+  # file) so it stays testable without cinch/sqlite.
 
   module ThrottleManager
     DEFAULTS = {

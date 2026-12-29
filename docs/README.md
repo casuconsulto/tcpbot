@@ -76,7 +76,7 @@ bundle exec rake docs:serve
 *IRC rate limiting & stability.*
 - Dual-interval group throttling strategy (`group_size`, `line_delay`, `group_delay`).
 - Dynamic runtime configuration via `:throttle` commands.
-- Multi-line overflow fallback with automated pastebin uploads (`dpaste.org`, `ix.io`, `sprunge.us`).
+- Multi-line overflow fallback with automated paste uploads via the provider dispatch table (casu/dpaste/ix, config order; fallback links labeled).
 
 ### 7. [Operations, Deployment & Hot-Reloading](file:///g:/My%20Drive/RAG/The%20Living%20Wiki/agent-projects/NEWPC/extendobot/docs/HOT_RELOAD_AND_OPERATIONS.md)
 *Running the bot in production.*

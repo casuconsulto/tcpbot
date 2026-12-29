@@ -253,7 +253,7 @@ This document provides a comprehensive, method-by-method technical reference for
 - **Purpose:** In-channel paste creation.
 
 ### Methods
-- `paste_cmd(m, text)`: Creates a pastebin entry containing `text` and returns link. (Command: `:pastebin <text>`).
+- `pastebin(m, modname)`: Uploads `plugins/<modname>.rb` source via the paste provider layer (language ruby) and replies with the labeled link. (Command: `:paste <plugname>`).
 
 ---
 

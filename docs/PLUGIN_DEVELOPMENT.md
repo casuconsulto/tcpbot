@@ -186,7 +186,7 @@ def list_items(m)
   
   # Sends up to 3 lines directly to IRC.
   # If items exceed 4 lines, sends the first 3 lines, uploads the full output
-  # to sprunge/dpaste, and sends: "for the rest, pls refer to: https://dpaste.org/xyz"
+  # via the paste provider layer, and sends: "for the rest, pls refer to: https://dpaste.org/xyz (via dpaste)"
   reply_or_paste(m, items, max_lines: 4, title: "Item List")
 end
 ```
